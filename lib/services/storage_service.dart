@@ -2,9 +2,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
+import '../models/focus_session.dart';
 import '../models/project.dart';
+import '../models/streak_data.dart';
 import '../models/task.dart';
-import '../models/streak_badge.dart';
 
 class StorageService {
   static const String _tasksKey = 'flowstate_tasks';
@@ -13,6 +14,7 @@ class StorageService {
   static const String _blockedAppsKey = 'flowstate_blocked_app_states';
   static const String _themeModeKey = 'flowstate_theme_mode';
   static const String _streakKey = 'flowstate_streak_data';
+  static const String _sessionsKey = 'flowstate_sessions';
 
   Future<void> saveTasks(List<Task> tasks) async {
     final prefs = await SharedPreferences.getInstance();
@@ -24,8 +26,8 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final jsonString = prefs.getString(_tasksKey);
     if (jsonString != null) {
-      final List<dynamic> jsonList = jsonDecode(jsonString);
-      return jsonList.map((e) => Task.fromJson(e)).toList();
+      final List<dynamic> jsonList = jsonDecode(jsonString) as List<dynamic>;
+      return jsonList.map((e) => Task.fromJson(e as Map<String, dynamic>)).toList();
     }
     return [];
   }
@@ -40,8 +42,26 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final jsonString = prefs.getString(_projectsKey);
     if (jsonString != null) {
-      final List<dynamic> jsonList = jsonDecode(jsonString);
-      return jsonList.map((e) => Project.fromJson(e)).toList();
+      final List<dynamic> jsonList = jsonDecode(jsonString) as List<dynamic>;
+      return jsonList.map((e) => Project.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    return [];
+  }
+
+  Future<void> saveSessions(List<FocusSession> sessions) async {
+    final prefs = await SharedPreferences.getInstance();
+    final jsonString = jsonEncode(sessions.map((s) => s.toJson()).toList());
+    await prefs.setString(_sessionsKey, jsonString);
+  }
+
+  Future<List<FocusSession>> loadSessions() async {
+    final prefs = await SharedPreferences.getInstance();
+    final jsonString = prefs.getString(_sessionsKey);
+    if (jsonString != null) {
+      final List<dynamic> jsonList = jsonDecode(jsonString) as List<dynamic>;
+      return jsonList
+          .map((e) => FocusSession.fromJson(e as Map<String, dynamic>))
+          .toList();
     }
     return [];
   }
@@ -56,7 +76,7 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final jsonString = prefs.getString(_settingsKey);
     if (jsonString != null) {
-      final Map<String, dynamic> jsonMap = jsonDecode(jsonString);
+      final Map<String, dynamic> jsonMap = jsonDecode(jsonString) as Map<String, dynamic>;
       return AppSettings.fromJson(jsonMap);
     }
     return AppSettings();
@@ -72,7 +92,7 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final jsonString = prefs.getString(_blockedAppsKey);
     if (jsonString != null) {
-      final Map<String, dynamic> decoded = jsonDecode(jsonString);
+      final Map<String, dynamic> decoded = jsonDecode(jsonString) as Map<String, dynamic>;
       return decoded.map((key, value) => MapEntry(key, value as bool));
     }
     return {};
@@ -105,7 +125,7 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final jsonString = prefs.getString(_streakKey);
     if (jsonString != null) {
-      final Map<String, dynamic> jsonMap = jsonDecode(jsonString);
+      final Map<String, dynamic> jsonMap = jsonDecode(jsonString) as Map<String, dynamic>;
       return StreakData.fromJson(jsonMap);
     }
     return StreakData();

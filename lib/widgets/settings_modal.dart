@@ -1,11 +1,12 @@
-import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../constants/app_constants.dart';
 import '../models/app_settings.dart';
 import '../services/app_blocker_service.dart';
-import '../constants/app_constants.dart';
 
 class SettingsModal extends StatefulWidget {
   final AppSettings settings;
@@ -15,13 +16,13 @@ class SettingsModal extends StatefulWidget {
   final Function(AppSettings) onSaveSettings;
 
   const SettingsModal({
-    Key? key,
+    super.key,
     required this.settings,
     required this.currentThemeMode,
     required this.onThemeChanged,
     required this.onRequestBackgroundUsage,
     required this.onSaveSettings,
-  }) : super(key: key);
+  });
 
   @override
   State<SettingsModal> createState() => _SettingsModalState();
@@ -31,6 +32,11 @@ class _SettingsModalState extends State<SettingsModal> {
   final AppBlockerService _appBlockerService = AppBlockerService();
 
   late TextEditingController _pomodoroController;
+  late TextEditingController _shortBreakController;
+  late TextEditingController _longBreakController;
+  late int _sessionsBeforeLongBreak;
+  late bool _autoStartBreaks;
+  late bool _autoStartFocus;
   late bool _blockerDefault;
   late bool _hapticEnabled;
   late bool _notificationsEnabled;
@@ -40,18 +46,39 @@ class _SettingsModalState extends State<SettingsModal> {
   bool _batteryExemptGranted = false;
   bool _notificationPermissionGranted = false;
 
+  bool get _isAndroid => AppBlockerService.isSupportedPlatform;
+
   @override
   void initState() {
     super.initState();
     _pomodoroController = TextEditingController(
       text: widget.settings.defaultPomodoroMinutes.toString(),
     );
+    _shortBreakController = TextEditingController(
+      text: widget.settings.shortBreakMinutes.toString(),
+    );
+    _longBreakController = TextEditingController(
+      text: widget.settings.longBreakMinutes.toString(),
+    );
+    _sessionsBeforeLongBreak = widget.settings.sessionsBeforeLongBreak;
+    _autoStartBreaks = widget.settings.autoStartBreaks;
+    _autoStartFocus = widget.settings.autoStartFocus;
     _blockerDefault = widget.settings.defaultAppBlockerEnabled;
     _hapticEnabled = widget.settings.hapticFeedbackEnabled;
     _notificationsEnabled = widget.settings.notificationsEnabled;
     _tempTheme = widget.currentThemeMode;
 
-    _refreshPermissions();
+    if (_isAndroid) {
+      _refreshPermissions();
+    }
+  }
+
+  @override
+  void dispose() {
+    _pomodoroController.dispose();
+    _shortBreakController.dispose();
+    _longBreakController.dispose();
+    super.dispose();
   }
 
   Future<void> _refreshPermissions() async {
@@ -69,16 +96,21 @@ class _SettingsModalState extends State<SettingsModal> {
   }
 
   Future<void> _exportData() async {
+    if (kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('File backup export is supported on mobile and desktop apps.')),
+      );
+      return;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
-      final keys = prefs.getKeys();
       final data = <String, dynamic>{};
-      for (final key in keys) {
+      for (final key in prefs.getKeys()) {
         data[key] = prefs.get(key);
       }
       final jsonString = jsonEncode(data);
 
-      String? outputFile = await FilePicker.saveFile(
+      final outputFile = await FilePicker.saveFile(
         dialogTitle: 'Save Backup File',
         fileName: 'flowstate_backup.json',
       );
@@ -102,8 +134,14 @@ class _SettingsModalState extends State<SettingsModal> {
   }
 
   Future<void> _importData() async {
+    if (kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('File backup import is supported on mobile and desktop apps.')),
+      );
+      return;
+    }
     try {
-      FilePickerResult? result = await FilePicker.pickFiles(
+      final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['json'],
       );
@@ -128,14 +166,16 @@ class _SettingsModalState extends State<SettingsModal> {
             await prefs.setStringList(key, value.cast<String>());
           }
         }
-        
+
         if (mounted) {
           showDialog(
             context: context,
             barrierDismissible: false,
             builder: (ctx) => AlertDialog(
               title: const Text('Import Successful'),
-              content: const Text('Your backup has been restored. Please restart the app for changes to take effect.'),
+              content: const Text(
+                'Your backup has been restored. Please restart the app for changes to take effect.',
+              ),
               actions: [
                 TextButton(
                   onPressed: () {
@@ -162,245 +202,299 @@ class _SettingsModalState extends State<SettingsModal> {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.only(
-        top: 24,
-        left: 24,
-        right: 24,
+        top: 20,
+        left: 20,
+        right: 20,
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
       ),
       child: SingleChildScrollView(
         child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.tune, color: AppConstants.primaryForest, size: 24),
+                    SizedBox(width: 8),
+                    Text(
+                      'Preferences',
+                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            // Appearance
+            const Text('Appearance', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<ThemeMode>(
+                segments: const [
+                  ButtonSegment<ThemeMode>(
+                    value: ThemeMode.system,
+                    label: Text('System'),
+                    icon: Icon(Icons.brightness_auto),
+                  ),
+                  ButtonSegment<ThemeMode>(
+                    value: ThemeMode.light,
+                    label: Text('Light'),
+                    icon: Icon(Icons.light_mode),
+                  ),
+                  ButtonSegment<ThemeMode>(
+                    value: ThemeMode.dark,
+                    label: Text('Dark'),
+                    icon: Icon(Icons.dark_mode),
+                  ),
+                ],
+                selected: {_tempTheme},
+                onSelectionChanged: (selection) {
+                  setState(() => _tempTheme = selection.first);
+                  widget.onThemeChanged(selection.first);
+                },
+              ),
+            ),
+            const SizedBox(height: 18),
+
+            // Pomodoro Intervals
+            const Text('Pomodoro Timer', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _pomodoroController,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Focus (m)',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _shortBreakController,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Short (m)',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _longBreakController,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Long (m)',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int>(
+              initialValue: _sessionsBeforeLongBreak,
+              decoration: InputDecoration(
+                labelText: 'Sessions before Long Break',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              items: [2, 3, 4, 5, 6]
+                  .map((n) => DropdownMenuItem(value: n, child: Text('$n focus sessions')))
+                  .toList(),
+              onChanged: (val) {
+                if (val != null) setState(() => _sessionsBeforeLongBreak = val);
+              },
+            ),
+            const SizedBox(height: 8),
+
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.coffee_outlined, color: AppConstants.accentSky),
+              title: const Text('Auto-start Breaks'),
+              value: _autoStartBreaks,
+              activeThumbColor: AppConstants.primaryForest,
+              onChanged: (val) => setState(() => _autoStartBreaks = val),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.play_arrow_outlined, color: AppConstants.primaryForest),
+              title: const Text('Auto-start Next Focus'),
+              value: _autoStartFocus,
+              activeThumbColor: AppConstants.primaryForest,
+              onChanged: (val) => setState(() => _autoStartFocus = val),
+            ),
+            if (_isAndroid)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.block, color: AppConstants.errorRed),
+                title: const Text('App Blocker Enabled by Default'),
+                subtitle: const Text('Block distracting apps during focus sessions'),
+                value: _blockerDefault,
+                activeThumbColor: AppConstants.primaryForest,
+                onChanged: (val) => setState(() => _blockerDefault = val),
+              ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.vibration, color: AppConstants.primaryIndigo),
+              title: const Text('Haptic Feedback'),
+              value: _hapticEnabled,
+              activeThumbColor: AppConstants.primaryForest,
+              onChanged: (val) => setState(() => _hapticEnabled = val),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.notifications_active_outlined, color: AppConstants.primaryForest),
+              title: const Text('Notifications'),
+              value: _notificationsEnabled,
+              activeThumbColor: AppConstants.primaryForest,
+              onChanged: (val) => setState(() => _notificationsEnabled = val),
+            ),
+
+            // Android-only permissions section
+            if (_isAndroid) ...[
+              const Divider(),
               Row(
-                children: const [
-                  Icon(Icons.tune, color: Color(0xFF818CF8), size: 24),
-                  SizedBox(width: 8),
-                  Text('App Preferences & Theme',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Android Permissions',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.refresh, size: 18),
+                    tooltip: 'Refresh permission status',
+                    onPressed: _refreshPermissions,
+                  ),
                 ],
               ),
-              IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // THEME MODE SELECTION
-          const Text('App Appearance', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          const SizedBox(height: 8),
-          SegmentedButton<ThemeMode>(
-            segments: const [
-              ButtonSegment<ThemeMode>(
-                value: ThemeMode.system,
-                label: Text('System'),
-                icon: Icon(Icons.brightness_auto),
-              ),
-              ButtonSegment<ThemeMode>(
-                value: ThemeMode.light,
-                label: Text('Light'),
-                icon: Icon(Icons.light_mode),
-              ),
-              ButtonSegment<ThemeMode>(
-                value: ThemeMode.dark,
-                label: Text('Dark'),
-                icon: Icon(Icons.dark_mode),
-              ),
-            ],
-            selected: {_tempTheme},
-            onSelectionChanged: (Set<ThemeMode> newSelection) {
-              setState(() {
-                _tempTheme = newSelection.first;
-              });
-              widget.onThemeChanged(newSelection.first);
-            },
-          ),
-          const SizedBox(height: 16),
-
-          TextField(
-            controller: _pomodoroController,
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(
-              labelText: 'Default Pomodoro Time (Minutes)',
-              prefixIcon: const Icon(Icons.timer_outlined, color: Color(0xFF818CF8)),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-          ),
-          const SizedBox(height: 12),
-          SwitchListTile(
-            secondary: const Icon(Icons.block, color: Color(0xFFEF4444)),
-            title: const Text('App Blocker Enabled by Default'),
-            subtitle: const Text('Automatically block distracting apps on timer start'),
-            value: _blockerDefault,
-            activeColor: const Color(0xFF6366F1),
-            onChanged: (val) {
-              setState(() {
-                _blockerDefault = val;
-              });
-            },
-          ),
-          SwitchListTile(
-            secondary: const Icon(Icons.vibration, color: Color(0xFF6366F1)),
-            title: const Text('Haptic Feedback (Vibration)'),
-            subtitle: const Text('Vibrate when a timer completes'),
-            value: _hapticEnabled,
-            activeColor: const Color(0xFF6366F1),
-            onChanged: (val) {
-              setState(() {
-                _hapticEnabled = val;
-              });
-            },
-          ),
-          SwitchListTile(
-            secondary: const Icon(Icons.notifications_active, color: Color(0xFF10B981)),
-            title: const Text('Notifications'),
-            subtitle: const Text('Show alerts when tasks complete or exceed'),
-            value: _notificationsEnabled,
-            activeColor: const Color(0xFF6366F1),
-            onChanged: (val) {
-              setState(() {
-                _notificationsEnabled = val;
-              });
-            },
-          ),
-          const Divider(),
-
-          // SYSTEM PERMISSIONS MANAGEMENT
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('System Permissions & Services',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-              IconButton(
-                icon: const Icon(Icons.refresh, size: 18),
-                tooltip: 'Refresh permission status',
-                onPressed: _refreshPermissions,
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-
-          // 1. Accessibility Service
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(
-              Icons.block,
-              color: _accessibilityGranted ? AppConstants.accentEmerald : Colors.amber,
-            ),
-            title: const Text('App Blocker Accessibility Service'),
-            subtitle: Text(_accessibilityGranted
-                ? 'Permission granted. Active app blocking ready.'
-                : 'Action required to intercept blocked apps.'),
-            trailing: OutlinedButton(
-              onPressed: () async {
-                await _appBlockerService.openAccessibilitySettings();
-              },
-              child: Text(_accessibilityGranted ? 'Manage' : 'Grant'),
-            ),
-          ),
-
-          // 2. Battery Exemption
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(
-              Icons.battery_charging_full,
-              color: _batteryExemptGranted ? AppConstants.accentEmerald : Colors.amber,
-            ),
-            title: const Text('Background Execution / Battery Limit'),
-            subtitle: Text(_batteryExemptGranted
-                ? 'Battery optimization exempt. Timer runs reliably.'
-                : 'Allow background execution without OS kill.'),
-            trailing: OutlinedButton(
-              onPressed: () async {
-                await _appBlockerService.requestBatteryOptimization();
-              },
-              child: Text(_batteryExemptGranted ? 'Manage' : 'Grant'),
-            ),
-          ),
-
-          // 3. System Notifications
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(
-              Icons.notifications_active,
-              color: _notificationPermissionGranted ? AppConstants.accentEmerald : Colors.amber,
-            ),
-            title: const Text('System Notifications'),
-            subtitle: Text(_notificationPermissionGranted
-                ? 'Notifications active.'
-                : 'Permission disabled in system settings.'),
-            trailing: OutlinedButton(
-              onPressed: () async {
-                await _appBlockerService.openNotificationSettings();
-              },
-              child: Text(_notificationPermissionGranted ? 'Manage' : 'Grant'),
-            ),
-          ),
-
-          const Divider(),
-          const Text('Data Management', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.download),
-                  label: const Text('Export Backup'),
-                  onPressed: _exportData,
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  Icons.block,
+                  color: _accessibilityGranted ? AppConstants.primaryForest : Colors.amber,
+                ),
+                title: const Text('App Blocker Accessibility Service'),
+                subtitle: Text(
+                  _accessibilityGranted
+                      ? 'Ready to block distractions.'
+                      : 'Required to intercept blocked apps.',
+                ),
+                trailing: OutlinedButton(
+                  onPressed: () => _appBlockerService.openAccessibilitySettings(),
+                  child: Text(_accessibilityGranted ? 'Manage' : 'Grant'),
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.upload),
-                  label: const Text('Import Backup'),
-                  onPressed: _importData,
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  Icons.battery_charging_full,
+                  color: _batteryExemptGranted ? AppConstants.primaryForest : Colors.amber,
+                ),
+                title: const Text('Battery Exemption'),
+                subtitle: Text(
+                  _batteryExemptGranted
+                      ? 'Timer runs reliably in background.'
+                      : 'Prevents OS from pausing timer.',
+                ),
+                trailing: OutlinedButton(
+                  onPressed: () => _appBlockerService.requestBatteryOptimization(),
+                  child: Text(_batteryExemptGranted ? 'Manage' : 'Grant'),
+                ),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  Icons.notifications_active,
+                  color: _notificationPermissionGranted ? AppConstants.primaryForest : Colors.amber,
+                ),
+                title: const Text('System Notifications'),
+                subtitle: Text(
+                  _notificationPermissionGranted ? 'Active.' : 'Disabled in system settings.',
+                ),
+                trailing: OutlinedButton(
+                  onPressed: () => _appBlockerService.openNotificationSettings(),
+                  child: Text(_notificationPermissionGranted ? 'Manage' : 'Grant'),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: ElevatedButton.icon(
-              icon: const Icon(Icons.save_outlined),
-              label: const Text('Save Preferences', style: TextStyle(fontSize: 16)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF6366F1),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+
+            if (!kIsWeb) ...[
+              const Divider(),
+              const Text('Backup & Restore', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.download),
+                      label: const Text('Export'),
+                      onPressed: _exportData,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.upload),
+                      label: const Text('Import'),
+                      onPressed: _importData,
+                    ),
+                  ),
+                ],
               ),
-              onPressed: () {
-                widget.onSaveSettings(
-                  AppSettings(
-                    defaultPomodoroMinutes: int.tryParse(_pomodoroController.text) ?? 25,
+            ],
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: ElevatedButton.icon(
+                icon: const Icon(Icons.save_outlined),
+                label: const Text('Save Preferences', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppConstants.primaryForestDark,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: () {
+                  final updated = widget.settings.copyWith(
+                    defaultPomodoroMinutes:
+                        (int.tryParse(_pomodoroController.text) ?? 25).clamp(1, 180),
+                    shortBreakMinutes:
+                        (int.tryParse(_shortBreakController.text) ?? 5).clamp(1, 60),
+                    longBreakMinutes:
+                        (int.tryParse(_longBreakController.text) ?? 15).clamp(1, 90),
+                    sessionsBeforeLongBreak: _sessionsBeforeLongBreak,
+                    autoStartBreaks: _autoStartBreaks,
+                    autoStartFocus: _autoStartFocus,
                     defaultAppBlockerEnabled: _blockerDefault,
                     hapticFeedbackEnabled: _hapticEnabled,
                     notificationsEnabled: _notificationsEnabled,
-                  ),
-                );
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Row(
-                      children: [
-                        Icon(Icons.check_circle, color: Colors.white),
-                        SizedBox(width: 8),
-                        Text('Settings updated successfully!'),
-                      ],
+                  );
+                  widget.onSaveSettings(updated);
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Preferences saved.'),
+                      backgroundColor: AppConstants.primaryForestDark,
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }

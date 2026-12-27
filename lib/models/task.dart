@@ -2,10 +2,12 @@ class Task {
   final String id;
   String projectId;
   final String title;
-  final int durationMinutes; // total estimated minutes
-  final String? reminderTime; // e.g. "14:30" or "In 10 mins"
+  final int durationMinutes; // minutes per pomodoro session
+  final String priority; // 'High', 'Medium', 'Low'
+  final DateTime? dueDate;
+  final String? reminderTime;
   final String repeatFrequency; // 'Never', 'Daily', 'Weekly', 'Monthly'
-  final List<String>? repeatDays; // e.g. ['Mon', 'Wed', 'Fri']
+  final List<String>? repeatDays;
   final bool enableNotification;
   bool isCompleted;
   DateTime? completedAt;
@@ -19,6 +21,8 @@ class Task {
     required this.projectId,
     required this.title,
     required this.durationMinutes,
+    this.priority = 'Medium',
+    this.dueDate,
     this.reminderTime,
     this.repeatFrequency = 'Never',
     this.repeatDays,
@@ -32,36 +36,55 @@ class Task {
   });
 
   String get formattedCompletedPomodoros {
-    final val = double.parse(completedPomodoros.toStringAsFixed(2));
+    final val = double.parse(completedPomodoros.toStringAsFixed(1));
     if (val == val.toInt().toDouble()) {
       return val.toInt().toString();
     }
-    return val.toString().replaceAll(RegExp(r'0+$'), '');
+    return val.toString();
   }
 
-  void updateCalculatedPomodoros() {
-    if (durationMinutes > 0) {
-      final computed = timeSpentSeconds / (durationMinutes * 60);
-      completedPomodoros = double.parse(computed.toStringAsFixed(2));
-    }
+  bool get isDueToday {
+    if (dueDate == null) return false;
+    final now = DateTime.now();
+    return dueDate!.year == now.year &&
+        dueDate!.month == now.month &&
+        dueDate!.day == now.day;
+  }
+
+  bool get isOverdue {
+    if (dueDate == null || isCompleted) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final due = DateTime(dueDate!.year, dueDate!.month, dueDate!.day);
+    return due.isBefore(today);
+  }
+
+  bool get isUpcoming {
+    if (dueDate == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final due = DateTime(dueDate!.year, dueDate!.month, dueDate!.day);
+    return due.isAfter(today);
   }
 
   factory Task.fromJson(Map<String, dynamic> json) {
     return Task(
-      id: json['id'],
-      projectId: json['projectId'],
-      title: json['title'],
-      durationMinutes: json['durationMinutes'],
-      reminderTime: json['reminderTime'],
-      repeatFrequency: json['repeatFrequency'] ?? 'Never',
-      repeatDays: json['repeatDays'] != null ? List<String>.from(json['repeatDays']) : null,
-      enableNotification: json['enableNotification'] ?? true,
-      isCompleted: json['isCompleted'] ?? false,
-      completedAt: json['completedAt'] != null ? DateTime.parse(json['completedAt']) : null,
-      timeSpentSeconds: json['timeSpentSeconds'] ?? 0,
-      estimatedPomodoros: json['estimatedPomodoros'] ?? 1,
+      id: json['id'] as String,
+      projectId: (json['projectId'] as String?) ?? '',
+      title: json['title'] as String,
+      durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 25,
+      priority: (json['priority'] as String?) ?? 'Medium',
+      dueDate: json['dueDate'] != null ? DateTime.parse(json['dueDate'] as String) : null,
+      reminderTime: json['reminderTime'] as String?,
+      repeatFrequency: (json['repeatFrequency'] as String?) ?? 'Never',
+      repeatDays: json['repeatDays'] != null ? List<String>.from(json['repeatDays'] as List) : null,
+      enableNotification: (json['enableNotification'] as bool?) ?? true,
+      isCompleted: (json['isCompleted'] as bool?) ?? false,
+      completedAt: json['completedAt'] != null ? DateTime.parse(json['completedAt'] as String) : null,
+      timeSpentSeconds: (json['timeSpentSeconds'] as num?)?.toInt() ?? 0,
+      estimatedPomodoros: (json['estimatedPomodoros'] as num?)?.toInt() ?? 1,
       completedPomodoros: (json['completedPomodoros'] as num?)?.toDouble() ?? 0.0,
-      interruptedPomodoros: json['interruptedPomodoros'] ?? 0,
+      interruptedPomodoros: (json['interruptedPomodoros'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -71,6 +94,8 @@ class Task {
       'projectId': projectId,
       'title': title,
       'durationMinutes': durationMinutes,
+      'priority': priority,
+      'dueDate': dueDate?.toIso8601String(),
       'reminderTime': reminderTime,
       'repeatFrequency': repeatFrequency,
       'repeatDays': repeatDays,

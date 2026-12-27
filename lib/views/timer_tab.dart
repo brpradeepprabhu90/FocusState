@@ -1,23 +1,21 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'dart:async';
 import 'dart:io';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_constants.dart';
 import '../models/app_info.dart';
 import '../models/app_settings.dart';
 import '../models/task.dart';
-
-// Services
-import '../services/audio_service.dart';
+import '../models/tree_species.dart';
 import '../services/app_blocker_service.dart';
+import '../services/audio_service.dart';
 import '../services/storage_service.dart';
-
-// Widgets
-import '../widgets/timer_display.dart';
 import '../widgets/ambient_sound_selector.dart';
 import '../widgets/app_blocker_list.dart';
+import '../widgets/timer_display.dart';
 
 class TimerTab extends StatefulWidget {
   final Task? activeTask;
@@ -25,21 +23,27 @@ class TimerTab extends StatefulWidget {
   final AppSettings settings;
   final VoidCallback onPauseTimer;
   final VoidCallback onResumeTimer;
-  final VoidCallback onCompleteTask;
   final VoidCallback onSelectTaskPrompt;
-  final VoidCallback onSaveSettings;
+  final VoidCallback onClearActiveTask;
+  final VoidCallback onCompleteActiveTask;
+  final VoidCallback onOpenSpeciesPicker;
+  final void Function(int durationMinutes, DateTime startedAt) onSessionCompleted;
+  final void Function(int elapsedSeconds, int plannedMinutes, DateTime startedAt) onSessionAbandoned;
 
   const TimerTab({
-    Key? key,
+    super.key,
     required this.activeTask,
     required this.isTimerRunning,
     required this.settings,
     required this.onPauseTimer,
     required this.onResumeTimer,
-    required this.onCompleteTask,
     required this.onSelectTaskPrompt,
-    required this.onSaveSettings,
-  }) : super(key: key);
+    required this.onClearActiveTask,
+    required this.onCompleteActiveTask,
+    required this.onOpenSpeciesPicker,
+    required this.onSessionCompleted,
+    required this.onSessionAbandoned,
+  });
 
   @override
   State<TimerTab> createState() => _TimerTabState();
@@ -50,12 +54,13 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
   final AppBlockerService _appBlockerService = AppBlockerService();
   final StorageService _storageService = StorageService();
 
+  TimerMode _mode = TimerMode.focus;
+  int _customFocusMinutes = 25;
+  int _totalSessionSeconds = 25 * 60;
   int _secondsLeft = 25 * 60;
-  bool _hasNotifiedEnd = false;
-  String _currentStage = 'Flow';
-  DateTime? _lastTickTime;
-  bool _isRestoring = false;
-  Timer? _desktopTimer;
+  int _completedInCycle = 0;
+  DateTime? _sessionStartedAt;
+  Timer? _tickTimer;
   StreamSubscription<Map<String, dynamic>?>? _serviceSubscription;
   StreamSubscription<Map<String, dynamic>?>? _completionSubscription;
 
@@ -66,52 +71,52 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
   double _soundVolume = 0.7;
   double _preMuteVolume = 0.7;
 
+  bool get _isMobilePlatform => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+  bool get _isAndroid => AppBlockerService.isSupportedPlatform;
+
   @override
   void initState() {
     super.initState();
+    _customFocusMinutes = widget.settings.defaultPomodoroMinutes;
     _isAppBlockerEnabled = widget.settings.defaultAppBlockerEnabled;
     _appsToBlock = List.from(AppConstants.defaultAppsToBlock);
+    _applyModeDuration(TimerMode.focus, resetLeft: true);
 
     WidgetsBinding.instance.addObserver(this);
-    _loadAppBlockerStates();
-    _loadInstalledApps();
-    
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (_isAndroid) {
+      _loadAppBlockerStates();
+      _loadInstalledApps();
+    }
+
+    if (_isMobilePlatform) {
       _serviceSubscription = FlutterBackgroundService().on('update').listen((event) {
         if (!mounted || event == null) return;
         setState(() {
-          _secondsLeft = event['secondsLeft'] ?? _secondsLeft;
-          if (widget.activeTask != null && widget.isTimerRunning) {
-            final now = DateTime.now();
-            if (_lastTickTime != null) {
-              final elapsedSinceLastTick = now.difference(_lastTickTime!).inSeconds;
-              if (elapsedSinceLastTick > 0 && elapsedSinceLastTick < 5) {
-                 widget.activeTask!.timeSpentSeconds += elapsedSinceLastTick;
-                 widget.activeTask!.updateCalculatedPomodoros();
-              }
-            }
-            _lastTickTime = now;
-          }
+          _secondsLeft = (event['secondsLeft'] as num?)?.toInt() ?? _secondsLeft;
         });
       });
 
-      _completionSubscription = FlutterBackgroundService().on('timerCompleted').listen((event) {
+      _completionSubscription = FlutterBackgroundService().on('timerCompleted').listen((_) {
         if (!mounted) return;
-        if (widget.settings.hapticFeedbackEnabled) {
-          HapticFeedback.heavyImpact();
-        }
-        if (widget.activeTask != null) {
-          if (event != null && event.containsKey('completedPomodoros')) {
-            widget.activeTask!.completedPomodoros = (event['completedPomodoros'] as num).toDouble();
-          } else {
-            widget.activeTask!.updateCalculatedPomodoros();
-          }
-        }
-        _triggerCompletionNotification();
+        _handleTimerCompleted();
       });
     }
 
     _restorePersistedTimer();
+  }
+
+  void _applyModeDuration(TimerMode mode, {bool resetLeft = true}) {
+    _mode = mode;
+    final mins = switch (mode) {
+      TimerMode.focus => widget.activeTask?.durationMinutes ?? _customFocusMinutes,
+      TimerMode.shortBreak => widget.settings.shortBreakMinutes,
+      TimerMode.longBreak => widget.settings.longBreakMinutes,
+    };
+    _totalSessionSeconds = mins * 60;
+    if (resetLeft) {
+      _secondsLeft = _totalSessionSeconds;
+      _sessionStartedAt = null;
+    }
   }
 
   Future<void> _saveTimerState() async {
@@ -119,6 +124,8 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('is_timer_running', widget.isTimerRunning);
       await prefs.setInt('seconds_left', _secondsLeft);
+      await prefs.setString('timer_mode', _mode.name);
+      await prefs.setInt('total_session_seconds', _totalSessionSeconds);
     } catch (e) {
       debugPrint('Error saving timer state: $e');
     }
@@ -129,6 +136,8 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('is_timer_running', false);
       await prefs.remove('seconds_left');
+      await prefs.remove('timer_mode');
+      await prefs.remove('total_session_seconds');
     } catch (e) {
       debugPrint('Error clearing timer state: $e');
     }
@@ -137,28 +146,25 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
   Future<void> _restorePersistedTimer() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final bool wasRunning = prefs.getBool('is_timer_running') ?? false;
-      final int? savedSeconds = prefs.getInt('seconds_left');
+      final savedMode = prefs.getString('timer_mode');
+      final savedTotal = prefs.getInt('total_session_seconds');
+      final savedSeconds = prefs.getInt('seconds_left');
 
-      if (savedSeconds != null) {
-        setState(() {
-          _secondsLeft = savedSeconds;
-        });
-      }
-
-      if (wasRunning) {
-        _isRestoring = true;
-        if (mounted) {
-          if (!widget.isTimerRunning) {
-            widget.onResumeTimer();
-          } else {
-            _startTimer();
-          }
+      if (savedMode != null && savedSeconds != null && savedTotal != null && mounted) {
+        final mode = TimerMode.values.firstWhere(
+          (m) => m.name == savedMode,
+          orElse: () => TimerMode.focus,
+        );
+        if (savedSeconds > 0 && savedSeconds < savedTotal) {
+          setState(() {
+            _mode = mode;
+            _totalSessionSeconds = savedTotal;
+            _secondsLeft = savedSeconds;
+          });
         }
       }
     } catch (e) {
       debugPrint('Error restoring timer: $e');
-      _resetTimerForTask();
     }
   }
 
@@ -166,7 +172,7 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
     final savedStates = await _storageService.loadBlockedAppStates();
     if (savedStates.isNotEmpty && mounted) {
       setState(() {
-        for (var app in _appsToBlock) {
+        for (final app in _appsToBlock) {
           if (savedStates.containsKey(app.packageName)) {
             app.isBlocked = savedStates[app.packageName]!;
           }
@@ -177,7 +183,7 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
 
   Future<void> _saveAppBlockerStates() async {
     final Map<String, bool> states = {
-      for (var app in _appsToBlock) app.packageName: app.isBlocked
+      for (final app in _appsToBlock) app.packageName: app.isBlocked,
     };
     await _storageService.saveBlockedAppStates(states);
   }
@@ -195,31 +201,44 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
   void didUpdateWidget(covariant TimerTab oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    final bool taskChanged = widget.activeTask?.id != oldWidget.activeTask?.id;
-    final bool settingsChanged = widget.settings.defaultPomodoroMinutes != oldWidget.settings.defaultPomodoroMinutes;
-    final bool runningChanged = widget.isTimerRunning != oldWidget.isTimerRunning;
-    final bool blockerSettingChanged = widget.settings.defaultAppBlockerEnabled != oldWidget.settings.defaultAppBlockerEnabled;
+    final taskChanged = widget.activeTask?.id != oldWidget.activeTask?.id;
+    final defaultMinsChanged =
+        widget.settings.defaultPomodoroMinutes != oldWidget.settings.defaultPomodoroMinutes;
+    final shortBreakChanged =
+        widget.settings.shortBreakMinutes != oldWidget.settings.shortBreakMinutes;
+    final longBreakChanged =
+        widget.settings.longBreakMinutes != oldWidget.settings.longBreakMinutes;
+    final runningChanged = widget.isTimerRunning != oldWidget.isTimerRunning;
+    final blockerSettingChanged =
+        widget.settings.defaultAppBlockerEnabled != oldWidget.settings.defaultAppBlockerEnabled;
 
     if (blockerSettingChanged) {
       _isAppBlockerEnabled = widget.settings.defaultAppBlockerEnabled;
     }
 
-    if (taskChanged || settingsChanged) {
-      _resetTimerForTask();
+    if (defaultMinsChanged) {
+      _customFocusMinutes = widget.settings.defaultPomodoroMinutes;
+    }
+
+    if (taskChanged && widget.activeTask != null) {
+      _tickTimer?.cancel();
+      setState(() {
+        _applyModeDuration(TimerMode.focus, resetLeft: true);
+      });
+      _clearTimerState();
+    } else if ((defaultMinsChanged && _mode == TimerMode.focus && !widget.isTimerRunning) ||
+        (shortBreakChanged && _mode == TimerMode.shortBreak && !widget.isTimerRunning) ||
+        (longBreakChanged && _mode == TimerMode.longBreak && !widget.isTimerRunning)) {
+      setState(() {
+        _applyModeDuration(_mode, resetLeft: true);
+      });
     }
 
     if (runningChanged) {
       if (widget.isTimerRunning) {
         _startTimer();
       } else {
-        if (Platform.isAndroid || Platform.isIOS) {
-          FlutterBackgroundService().invoke('pauseTimer');
-        } else {
-          _desktopTimer?.cancel();
-        }
-        _saveTimerState();
-        _updateNativeAppBlocker(false);
-        _audioService.stopAmbientSound();
+        _pauseTimersInternal();
       }
     }
   }
@@ -229,7 +248,7 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _serviceSubscription?.cancel();
     _completionSubscription?.cancel();
-    _desktopTimer?.cancel();
+    _tickTimer?.cancel();
     _audioService.stopAmbientSound();
     _audioService.dispose();
     super.dispose();
@@ -237,34 +256,22 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      if (_hasNotifiedEnd && !widget.isTimerRunning) {
-        _triggerCompletionNotification();
-        _hasNotifiedEnd = false;
-      }
-      
-      if (widget.isTimerRunning && _isAppBlockerEnabled) {
-        _appBlockerService.checkPermissions().then((hasPermission) {
-          if (!hasPermission && mounted) {
-            _showPermissionDialog();
-            widget.onPauseTimer();
-          }
-        });
-      }
+    if (state == AppLifecycleState.resumed &&
+        _isAndroid &&
+        widget.isTimerRunning &&
+        _isAppBlockerEnabled &&
+        _mode == TimerMode.focus) {
+      _appBlockerService.checkPermissions().then((hasPermission) {
+        if (!hasPermission && mounted) {
+          _showPermissionDialog();
+          widget.onPauseTimer();
+        }
+      });
     }
   }
 
-  void _resetTimerForTask() {
-    setState(() {
-      _secondsLeft = (widget.activeTask?.durationMinutes ?? widget.settings.defaultPomodoroMinutes) * 60;
-      _hasNotifiedEnd = false;
-      _currentStage = 'Flow';
-    });
-    _clearTimerState();
-  }
-
   Future<void> _updateNativeAppBlocker(bool enable) async {
-    if (Platform.isAndroid) {
+    if (_isAndroid) {
       await _appBlockerService.updateNativeAppBlocker(enable, _appsToBlock);
     }
   }
@@ -276,14 +283,12 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
       builder: (ctx) => AlertDialog(
         title: const Text('Permission Required'),
         content: const Text(
-            'To forcefully block apps during your flow state, this app requires Accessibility Service permissions.\n\n'
-            'Please enable "FlowState App Blocker" in System Accessibility Settings.'),
+          'To block distracting apps during focus sessions, enable "FlowState App Blocker" in Accessibility Settings.',
+        ),
         actions: [
           TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Cancel / Use Timer Only'),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Timer Only'),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -298,92 +303,217 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
   }
 
   Future<void> _startTimer() async {
-    setState(() {
-      _lastTickTime = DateTime.now();
-    });
+    _sessionStartedAt ??= DateTime.now();
 
-    if (_isAppBlockerEnabled) {
-      bool hasPermission = await _appBlockerService.checkPermissions();
+    if (_isAndroid && _isAppBlockerEnabled && _mode == TimerMode.focus) {
+      final hasPermission = await _appBlockerService.checkPermissions();
       if (!hasPermission) {
         _showPermissionDialog();
         widget.onPauseTimer();
         return;
       }
-      _updateNativeAppBlocker(true);
+      await _updateNativeAppBlocker(true);
     }
 
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (_isMobilePlatform) {
       final service = FlutterBackgroundService();
-      var isRunning = await service.isRunning();
+      final isRunning = await service.isRunning();
       if (!isRunning) {
         await service.startService();
       }
-      
-      final sessionMins = widget.activeTask?.durationMinutes ?? widget.settings.defaultPomodoroMinutes;
+
       service.invoke('startTimer', {
         'secondsLeft': _secondsLeft,
         'seconds': _secondsLeft,
-        'sessionDurationSeconds': sessionMins * 60,
-        'taskTitle': widget.activeTask?.title ?? 'Default Focus Session',
+        'sessionDurationSeconds': _totalSessionSeconds,
+        'taskTitle': _mode == TimerMode.focus
+            ? (widget.activeTask?.title ?? 'Deep Focus')
+            : (_mode == TimerMode.longBreak ? 'Long Break' : 'Short Break'),
         'estimatedPomodoros': widget.activeTask?.estimatedPomodoros ?? 1,
         'completedPomodoros': widget.activeTask?.completedPomodoros ?? 0.0,
-        'isRestoring': _isRestoring,
       });
-      _isRestoring = false;
     } else {
-      _desktopTimer?.cancel();
-      _desktopTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-        if (mounted) {
-          setState(() {
-            _secondsLeft--;
-            if (widget.activeTask != null) {
-              widget.activeTask!.timeSpentSeconds++;
-              widget.activeTask!.updateCalculatedPomodoros();
-            }
-            if (_secondsLeft <= 0) {
-              final sessionMins = widget.activeTask?.durationMinutes ?? widget.settings.defaultPomodoroMinutes;
-              _secondsLeft = sessionMins * 60;
-              if (widget.settings.hapticFeedbackEnabled) {
-                HapticFeedback.heavyImpact();
-              }
-              _triggerCompletionNotification();
-            }
-          });
+      _tickTimer?.cancel();
+      _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        setState(() {
+          _secondsLeft--;
+        });
+        if (_secondsLeft <= 0) {
+          _tickTimer?.cancel();
+          _handleTimerCompleted();
+        } else {
           _saveTimerState();
         }
       });
     }
 
-    _saveTimerState();
-    _audioService.playAmbientSound(_selectedSound, _soundVolume);
+    await _saveTimerState();
+    if (_mode == TimerMode.focus) {
+      await _audioService.playAmbientSound(_selectedSound, _soundVolume);
+    }
   }
 
-  void _stopTimer() {
-    if (Platform.isAndroid || Platform.isIOS) {
-      FlutterBackgroundService().invoke('stopTimer');
+  void _pauseTimersInternal() {
+    if (_isMobilePlatform) {
+      FlutterBackgroundService().invoke('pauseTimer');
     } else {
-      _desktopTimer?.cancel();
+      _tickTimer?.cancel();
     }
-    _resetTimerForTask();
-    widget.onPauseTimer();
+    _saveTimerState();
     _updateNativeAppBlocker(false);
     _audioService.stopAmbientSound();
   }
 
-  void _triggerCompletionNotification() {
-    widget.onCompleteTask();
+  void _handleTimerCompleted() {
+    if (widget.settings.hapticFeedbackEnabled) {
+      HapticFeedback.heavyImpact();
+    }
+    _pauseTimersInternal();
+    _clearTimerState();
+
+    final completedMode = _mode;
+    final plannedMinutes = _totalSessionSeconds ~/ 60;
+    final startedAt = _sessionStartedAt ?? DateTime.now().subtract(Duration(seconds: _totalSessionSeconds));
+
+    if (completedMode == TimerMode.focus) {
+      _completedInCycle++;
+      widget.onSessionCompleted(plannedMinutes, startedAt);
+
+      final isLongBreakNext =
+          _completedInCycle % widget.settings.sessionsBeforeLongBreak == 0;
+      setState(() {
+        _applyModeDuration(
+          isLongBreakNext ? TimerMode.longBreak : TimerMode.shortBreak,
+          resetLeft: true,
+        );
+      });
+
+      if (widget.settings.autoStartBreaks) {
+        if (!widget.isTimerRunning) {
+          widget.onResumeTimer();
+        } else {
+          _startTimer();
+        }
+      } else if (widget.isTimerRunning) {
+        widget.onPauseTimer();
+      }
+    } else {
+      // Break completed -> back to focus
+      setState(() {
+        _applyModeDuration(TimerMode.focus, resetLeft: true);
+      });
+      if (widget.settings.autoStartFocus) {
+        if (!widget.isTimerRunning) {
+          widget.onResumeTimer();
+        } else {
+          _startTimer();
+        }
+      } else if (widget.isTimerRunning) {
+        widget.onPauseTimer();
+      }
+    }
+  }
+
+  Future<void> _confirmGiveUp() async {
+    final elapsedSeconds = (_totalSessionSeconds - _secondsLeft).clamp(0, _totalSessionSeconds);
+    if (elapsedSeconds < 10) {
+      _resetWithoutWither();
+      return;
+    }
+
+    final shouldGiveUp = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppConstants.errorRed),
+            SizedBox(width: 8),
+            Text('Give up this tree?'),
+          ],
+        ),
+        content: const Text(
+          'Your growing tree will wither and be planted dry in your forest if you stop now.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep Focusing'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppConstants.errorRed,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Give Up'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldGiveUp == true && mounted) {
+      final startedAt = _sessionStartedAt ?? DateTime.now().subtract(Duration(seconds: elapsedSeconds));
+      final plannedMinutes = _totalSessionSeconds ~/ 60;
+      _resetWithoutWither();
+      widget.onSessionAbandoned(elapsedSeconds, plannedMinutes, startedAt);
+    }
+  }
+
+  void _resetWithoutWither() {
+    if (_isMobilePlatform) {
+      FlutterBackgroundService().invoke('pauseTimer');
+    } else {
+      _tickTimer?.cancel();
+    }
+    setState(() {
+      _applyModeDuration(_mode, resetLeft: true);
+    });
+    _clearTimerState();
+    if (widget.isTimerRunning) {
+      widget.onPauseTimer();
+    }
+    _updateNativeAppBlocker(false);
+    _audioService.stopAmbientSound();
+  }
+
+  void _skipBreak() {
+    _pauseTimersInternal();
+    _clearTimerState();
+    setState(() {
+      _applyModeDuration(TimerMode.focus, resetLeft: true);
+    });
+    if (widget.isTimerRunning) {
+      widget.onPauseTimer();
+    }
+  }
+
+  void _handleModeChanged(TimerMode newMode) {
+    if (widget.isTimerRunning) return;
+    setState(() {
+      _applyModeDuration(newMode, resetLeft: true);
+    });
+    _clearTimerState();
+  }
+
+  void _handlePresetSelected(int minutes) {
+    if (widget.isTimerRunning || widget.activeTask != null) return;
+    setState(() {
+      _customFocusMinutes = minutes;
+      _applyModeDuration(TimerMode.focus, resetLeft: true);
+    });
   }
 
   void _handleSoundSelected(String? val) {
-    if (val != null) {
-      setState(() {
-        _selectedSound = val;
-      });
-      if (widget.isTimerRunning) {
-        _audioService.playAmbientSound(_selectedSound, _soundVolume);
-      } else {
-        _audioService.stopAmbientSound();
-      }
+    if (val == null) return;
+    setState(() {
+      _selectedSound = val;
+    });
+    if (widget.isTimerRunning && _mode == TimerMode.focus) {
+      _audioService.playAmbientSound(_selectedSound, _soundVolume);
+    } else {
+      _audioService.stopAmbientSound();
     }
   }
 
@@ -399,11 +529,7 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
 
   void _handleToggleMute() {
     setState(() {
-      if (_soundVolume > 0) {
-        _soundVolume = 0;
-      } else {
-        _soundVolume = _preMuteVolume;
-      }
+      _soundVolume = _soundVolume > 0 ? 0 : _preMuteVolume;
     });
     _audioService.setVolume(_soundVolume);
   }
@@ -417,33 +543,92 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
 
   void _handleBlockAll() {
     setState(() {
-      for (var app in _appsToBlock) app.isBlocked = true;
+      for (final app in _appsToBlock) {
+        app.isBlocked = true;
+      }
     });
     _saveAppBlockerStates();
   }
 
   void _handleAllowAll() {
     setState(() {
-      for (var app in _appsToBlock) app.isBlocked = false;
+      for (final app in _appsToBlock) {
+        app.isBlocked = false;
+      }
     });
     _saveAppBlockerStates();
   }
 
+  Widget _buildTimerScrollContent() {
+    final selectedSpecies = TreeSpecies.byId(widget.settings.selectedTreeSpeciesId);
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(
+            children: [
+              TimerDisplay(
+                activeTask: widget.activeTask,
+                mode: _mode,
+                isTimerRunning: widget.isTimerRunning,
+                secondsLeft: _secondsLeft,
+                totalSessionSeconds: _totalSessionSeconds,
+                completedInCycle: _completedInCycle,
+                sessionsBeforeLongBreak: widget.settings.sessionsBeforeLongBreak,
+                selectedSpecies: selectedSpecies,
+                onSelectTaskPrompt: widget.onSelectTaskPrompt,
+                onClearActiveTask: () {
+                  widget.onClearActiveTask();
+                  setState(() {
+                    _applyModeDuration(TimerMode.focus, resetLeft: true);
+                  });
+                },
+                onCompleteActiveTask: widget.onCompleteActiveTask,
+                onTapTree: widget.onOpenSpeciesPicker,
+                onModeChanged: _handleModeChanged,
+                onSelectDurationPreset: _handlePresetSelected,
+                onPauseTimer: widget.onPauseTimer,
+                onResumeTimer: widget.onResumeTimer,
+                onStopTimer: _confirmGiveUp,
+                onSkipBreak: _skipBreak,
+              ),
+              const SizedBox(height: 24),
+              AmbientSoundSelector(
+                selectedSound: _selectedSound,
+                soundVolume: _soundVolume,
+                onSoundSelected: _handleSoundSelected,
+                onVolumeChanged: _handleVolumeChanged,
+                onToggleMute: _handleToggleMute,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Show Android App Blocker sub-tab only on Android devices
+    if (!_isAndroid) {
+      return _buildTimerScrollContent();
+    }
+
     return DefaultTabController(
       length: 2,
       child: Column(
         children: [
-          TabBar(
-            indicatorColor: AppConstants.primaryIndigo,
-            labelColor: AppConstants.accentIndigoSoft,
+          const TabBar(
+            indicatorColor: AppConstants.primaryForest,
+            labelColor: AppConstants.primaryForest,
             unselectedLabelColor: Colors.grey,
-            tabs: const [
+            tabs: [
               Tab(
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
-                  children: [Icon(Icons.timer, size: 16), SizedBox(width: 8), Text('Timer')],
+                  children: [Icon(Icons.park, size: 16), SizedBox(width: 8), Text('Focus')],
                 ),
               ),
               Tab(
@@ -457,35 +642,7 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
           Expanded(
             child: TabBarView(
               children: [
-                // SUB-TAB 1: TIMER CONTROLS
-                SingleChildScrollView(
-                  padding: const EdgeInsets.all(20.0),
-                  child: Column(
-                    children: [
-                      TimerDisplay(
-                        activeTask: widget.activeTask,
-                        isTimerRunning: widget.isTimerRunning,
-                        settings: widget.settings,
-                        secondsLeft: _secondsLeft,
-                        currentStage: _currentStage,
-                        onSelectTaskPrompt: widget.onSelectTaskPrompt,
-                        onPauseTimer: widget.onPauseTimer,
-                        onResumeTimer: widget.onResumeTimer,
-                        onStopTimer: _stopTimer,
-                      ),
-                      const SizedBox(height: 20),
-                      AmbientSoundSelector(
-                        selectedSound: _selectedSound,
-                        soundVolume: _soundVolume,
-                        onSoundSelected: _handleSoundSelected,
-                        onVolumeChanged: _handleVolumeChanged,
-                        onToggleMute: _handleToggleMute,
-                      ),
-                    ],
-                  ),
-                ),
-
-                // SUB-TAB 2: BLOCKED APPS CONFIGURATION
+                _buildTimerScrollContent(),
                 AppBlockerList(
                   appsToBlock: _appsToBlock,
                   isTimerRunning: widget.isTimerRunning,

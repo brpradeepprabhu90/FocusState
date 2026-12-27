@@ -1,25 +1,23 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../constants/app_constants.dart';
+import '../controllers/app_controller.dart';
+import '../services/app_blocker_service.dart';
 import '../widgets/settings_modal.dart';
+import '../widgets/tree_species_picker_sheet.dart';
+import 'permission_onboarding_dialog.dart';
+import 'stats_tab.dart';
 import 'tasks_tab.dart';
 import 'timer_tab.dart';
-import 'stats_tab.dart';
-import '../controllers/app_controller.dart';
-
-import 'permission_onboarding_dialog.dart';
-
-import '../widgets/energy_selector_widget.dart';
 
 class MainHomeScreen extends StatefulWidget {
   final ThemeMode currentThemeMode;
   final Function(ThemeMode) onThemeChanged;
 
   const MainHomeScreen({
-    Key? key,
+    super.key,
     required this.currentThemeMode,
     required this.onThemeChanged,
-  }) : super(key: key);
+  });
 
   @override
   State<MainHomeScreen> createState() => _MainHomeScreenState();
@@ -32,9 +30,14 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
   void initState() {
     super.initState();
     _controller.init().then((_) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        PermissionOnboardingDialog.showIfNeeded(context);
-      });
+      if (!mounted) return;
+      if (AppBlockerService.isSupportedPlatform) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            PermissionOnboardingDialog.showIfNeeded(context);
+          }
+        });
+      }
     });
   }
 
@@ -70,6 +73,26 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
     );
   }
 
+  void _showSpeciesPicker() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => ListenableBuilder(
+        listenable: _controller,
+        builder: (_, _) => TreeSpeciesPickerSheet(
+          selectedSpeciesId: _controller.settings.selectedTreeSpeciesId,
+          unlockedSpeciesIds: _controller.settings.unlockedSpeciesIds,
+          focusCoins: _controller.settings.focusCoins,
+          onSelectSpecies: _controller.selectTreeSpecies,
+          onUnlockSpecies: _controller.unlockTreeSpecies,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -87,24 +110,37 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
           TasksAndRemindersTab(
             projects: _controller.projects,
             tasks: _controller.tasks,
+            sessions: _controller.sessions,
             activeTask: _controller.activeTask,
             isTimerRunning: _controller.isTimerRunning,
+            defaultPomodoroMinutes: _controller.settings.defaultPomodoroMinutes,
             onToggleTaskTimer: _controller.toggleTaskTimer,
-            onCompleteTaskDirectly: (task) {
-              _controller.completeTaskDirectly(task);
+            onSetTaskCompleted: (task, completed) {
+              _controller.setTaskCompleted(task, completed);
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Row(
                     children: [
-                      const Icon(Icons.check_circle, color: Colors.white),
+                      Icon(
+                        completed ? Icons.check_circle : Icons.restore,
+                        color: Colors.white,
+                      ),
                       const SizedBox(width: 8),
-                      Expanded(child: Text('Task "${task.title}" completed!')),
+                      Expanded(
+                        child: Text(
+                          completed
+                              ? 'Task "${task.title}" completed!'
+                              : 'Task "${task.title}" moved back to active.',
+                        ),
+                      ),
                     ],
                   ),
-                  backgroundColor: AppConstants.accentEmerald,
+                  backgroundColor:
+                      completed ? AppConstants.primaryForestDark : AppConstants.primaryIndigo,
                 ),
               );
             },
+            onDeleteTask: _controller.deleteTask,
             onAddTask: _controller.addNewTask,
             onUpdateTask: _controller.updateTask,
             onAddProject: _controller.addNewProject,
@@ -113,11 +149,12 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
             onQuickStartFocus: () {
               if (!_controller.isTimerRunning) {
                 if (_controller.tasks.isNotEmpty && _controller.activeTask == null) {
-                  final pending = _controller.tasks.where((t) => !t.isCompleted).firstOrNull ?? _controller.tasks.first;
-                  _controller.toggleTaskTimer(pending);
-                } else {
-                  _controller.resumeTimer();
+                  final pending = _controller.tasks.where((t) => !t.isCompleted).firstOrNull;
+                  if (pending != null) {
+                    _controller.selectTaskForFocus(pending);
+                  }
                 }
+                _controller.resumeTimer();
               }
               _controller.setTabIndex(1);
             },
@@ -128,17 +165,54 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
             settings: _controller.settings,
             onPauseTimer: _controller.pauseTimer,
             onResumeTimer: _controller.resumeTimer,
-            onCompleteTask: _controller.completeActiveTask,
-            onSelectTaskPrompt: () {
-              _controller.setTabIndex(0);
+            onSelectTaskPrompt: () => _controller.setTabIndex(0),
+            onClearActiveTask: () => _controller.selectTaskForFocus(null),
+            onCompleteActiveTask: _controller.completeActiveTask,
+            onOpenSpeciesPicker: _showSpeciesPicker,
+            onSessionCompleted: (durationMins, startedAt) {
+              final session = _controller.recordCompletedSession(
+                durationMinutes: durationMins,
+                startedAt: startedAt,
+              );
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Row(
+                      children: [
+                        const Icon(Icons.park, color: Colors.white),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Tree grown! +${session.coinsEarned} coins earned.',
+                          ),
+                        ),
+                      ],
+                    ),
+                    backgroundColor: AppConstants.primaryForestDark,
+                  ),
+                );
+              }
             },
-            onSaveSettings: () {
-              _controller.saveSettings();
+            onSessionAbandoned: (elapsedSecs, plannedMins, startedAt) {
+              _controller.recordWitheredSession(
+                elapsedSeconds: elapsedSecs,
+                plannedMinutes: plannedMins,
+                startedAt: startedAt,
+              );
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Session ended early. A withered tree was added to your forest.'),
+                    backgroundColor: AppConstants.witheredBrown,
+                  ),
+                );
+              }
             },
           ),
           StatsProgressTab(
             projects: _controller.projects,
             tasks: _controller.tasks,
+            sessions: _controller.sessions,
             settings: _controller.settings,
             streakData: _controller.streakData,
             onUpdateDailyGoal: _controller.updateDailyGoal,
@@ -147,32 +221,56 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
 
         return Scaffold(
           appBar: AppBar(
-            title: Row(
-              children: const [
-                Icon(Icons.bolt, color: AppConstants.primaryIndigo),
+            title: const Row(
+              children: [
+                Icon(Icons.park, color: AppConstants.primaryForest, size: 26),
                 SizedBox(width: 8),
                 Text(
                   AppConstants.appName,
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 22),
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 21),
                 ),
               ],
             ),
             elevation: 0,
             actions: [
-              EnergySelectorWidget(
-                currentEnergyLevel: _controller.settings.energyLevel,
-                onEnergyChanged: _controller.updateEnergyLevel,
+              // Coin balance chip (Forest reward loop)
+              InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: _showSpeciesPicker,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: AppConstants.warningAmber.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.monetization_on, size: 16, color: AppConstants.warningAmber),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${_controller.settings.focusCoins}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: AppConstants.warningAmber,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
               IconButton(
-                icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode, color: Colors.amber),
+                icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
                 tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
                 onPressed: () {
                   widget.onThemeChanged(isDark ? ThemeMode.light : ThemeMode.dark);
                 },
               ),
               IconButton(
-                icon: const Icon(Icons.settings, color: AppConstants.accentIndigoSoft),
-                tooltip: 'App Settings',
+                icon: const Icon(Icons.settings_outlined),
+                tooltip: 'Settings',
                 onPressed: _showSettingsModal,
               ),
             ],
@@ -184,22 +282,22 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
           bottomNavigationBar: NavigationBar(
             selectedIndex: _controller.selectedTabIndex,
             onDestinationSelected: _controller.setTabIndex,
-            indicatorColor: AppConstants.primaryIndigo.withOpacity(0.3),
+            indicatorColor: AppConstants.primaryForest.withValues(alpha: 0.22),
             destinations: const [
               NavigationDestination(
-                icon: Icon(Icons.folder_outlined),
-                selectedIcon: Icon(Icons.folder, color: AppConstants.accentIndigoSoft),
-                label: '1. Tasks',
+                icon: Icon(Icons.check_circle_outline),
+                selectedIcon: Icon(Icons.check_circle, color: AppConstants.primaryForest),
+                label: 'Tasks',
               ),
               NavigationDestination(
-                icon: Icon(Icons.timer_outlined),
-                selectedIcon: Icon(Icons.timer, color: AppConstants.accentIndigoSoft),
-                label: '2. Focus Timer',
+                icon: Icon(Icons.park_outlined),
+                selectedIcon: Icon(Icons.park, color: AppConstants.primaryForest),
+                label: 'Focus',
               ),
               NavigationDestination(
-                icon: Icon(Icons.calendar_month_outlined),
-                selectedIcon: Icon(Icons.calendar_month, color: AppConstants.accentIndigoSoft),
-                label: '3. Calendar & Streaks',
+                icon: Icon(Icons.bar_chart_outlined),
+                selectedIcon: Icon(Icons.forest, color: AppConstants.primaryForest),
+                label: 'Forest',
               ),
             ],
           ),

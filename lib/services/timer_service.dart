@@ -63,7 +63,6 @@ void onStart(ServiceInstance service) async {
 
   Timer? timer;
   int secondsLeft = 0;
-  int sessionDurationSeconds = 25 * 60;
   DateTime? targetEndTime;
   String taskTitle = "Focus Session";
   int estimatedPomodoros = 1;
@@ -83,13 +82,11 @@ void onStart(ServiceInstance service) async {
       taskTitle = payload['taskTitle'] ?? taskTitle;
       estimatedPomodoros = payload['estimatedPomodoros'] ?? estimatedPomodoros;
       completedPomodoros = (payload['completedPomodoros'] as num?)?.toDouble() ?? completedPomodoros;
-      sessionDurationSeconds = payload['sessionDurationSeconds'] ?? (25 * 60);
-      
+
       final now = DateTime.now();
       secondsLeft = targetEndTime!.difference(now).inSeconds;
     } else {
       secondsLeft = payload['secondsLeft'] ?? payload['seconds'] ?? (25 * 60);
-      sessionDurationSeconds = secondsLeft;
       taskTitle = payload['taskTitle'] ?? "Focus Session";
       estimatedPomodoros = payload['estimatedPomodoros'] ?? 1;
       completedPomodoros = (payload['completedPomodoros'] as num?)?.toDouble() ?? 0.0;
@@ -104,8 +101,6 @@ void onStart(ServiceInstance service) async {
 
       if (secondsLeft <= 0) {
         completedPomodoros += 1.0;
-        targetEndTime = DateTime.now().add(Duration(seconds: sessionDurationSeconds));
-        secondsLeft = sessionDurationSeconds;
 
         // Trigger high priority notification for completion
         const AndroidNotificationChannel completionChannel = AndroidNotificationChannel(
@@ -119,14 +114,10 @@ void onStart(ServiceInstance service) async {
                 AndroidFlutterLocalNotificationsPlugin>()
             ?.createNotificationChannel(completionChannel);
 
-        final pomodoroLabel = completedPomodoros == completedPomodoros.toInt()
-            ? completedPomodoros.toInt().toString()
-            : completedPomodoros.toStringAsFixed(1);
-
         flutterLocalNotificationsPlugin.show(
           id: 889,
-          title: 'Pomodoro Completed!',
-          body: 'Pomodoro $pomodoroLabel completed for "$taskTitle". Next session started!',
+          title: 'Focus Session Complete!',
+          body: 'You grew a tree for "$taskTitle". Time for a break!',
           notificationDetails: const NotificationDetails(
             android: AndroidNotificationDetails(
               'timer_completion',
@@ -137,10 +128,12 @@ void onStart(ServiceInstance service) async {
             ),
           ),
         );
-        
+
         service.invoke('timerCompleted', {
           'completedPomodoros': completedPomodoros,
         });
+        timer.cancel();
+        return;
       }
 
       String m = (secondsLeft.abs() ~/ 60).toString().padLeft(2, '0');

@@ -1,38 +1,48 @@
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
 import '../models/app_settings.dart';
+import '../models/focus_session.dart';
 import '../models/project.dart';
+import '../models/streak_data.dart';
 import '../models/task.dart';
-import '../models/streak_badge.dart';
-
-import '../services/report_exporter_service.dart';
 import '../widgets/daily_goal_modal.dart';
 import '../widgets/focus_calendar_widget.dart';
-import '../widgets/streak_badge_card.dart';
+import '../widgets/forest_garden_widget.dart';
 import '../widgets/stat_card.dart';
 
-class StatsProgressTab extends StatelessWidget {
+enum _StatsPeriod { day, week, month, all }
+
+class StatsProgressTab extends StatefulWidget {
   final List<Project> projects;
   final List<Task> tasks;
+  final List<FocusSession> sessions;
   final AppSettings settings;
   final StreakData streakData;
   final ValueChanged<int> onUpdateDailyGoal;
 
   const StatsProgressTab({
-    Key? key,
+    super.key,
     required this.projects,
     required this.tasks,
+    required this.sessions,
     required this.settings,
     required this.streakData,
     required this.onUpdateDailyGoal,
-  }) : super(key: key);
+  });
 
-  String _formatDuration(int seconds) {
-    if (seconds <= 0) return '0m';
-    final hours = seconds ~/ 3600;
-    final mins = (seconds % 3600) ~/ 60;
+  @override
+  State<StatsProgressTab> createState() => _StatsProgressTabState();
+}
+
+class _StatsProgressTabState extends State<StatsProgressTab> {
+  _StatsPeriod _period = _StatsPeriod.day;
+
+  String _formatMinutes(int minutes) {
+    if (minutes <= 0) return '0m';
+    final hours = minutes ~/ 60;
+    final mins = minutes % 60;
     if (hours > 0) {
-      return '${hours}h ${mins}m';
+      return mins > 0 ? '${hours}h ${mins}m' : '${hours}h';
     }
     return '${mins}m';
   }
@@ -45,277 +55,299 @@ class StatsProgressTab extends StatelessWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => DailyGoalModal(
-        currentGoalPomodoros: settings.dailyGoalPomodoros,
-        defaultPomodoroMinutes: settings.defaultPomodoroMinutes,
-        onSaveGoal: onUpdateDailyGoal,
+        currentGoalPomodoros: widget.settings.dailyGoalPomodoros,
+        defaultPomodoroMinutes: widget.settings.defaultPomodoroMinutes,
+        onSaveGoal: widget.onUpdateDailyGoal,
       ),
     );
   }
 
-  void _exportCsvReport(BuildContext context) async {
-    final success = await ReportExporterService.exportCsvReport(
-      context: context,
-      projects: projects,
-      tasks: tasks,
-      currentStreak: streakData.currentStreak,
-      dailyGoalPomodoros: settings.dailyGoalPomodoros,
-    );
-
-    if (context.mounted) {
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Row(
-              children: [
-                Icon(Icons.check_circle, color: Colors.white),
-                SizedBox(width: 8),
-                Text('Productivity CSV report exported successfully!'),
-              ],
-            ),
-            backgroundColor: AppConstants.accentEmerald,
+  List<FocusSession> _filteredSessions() {
+    final now = DateTime.now();
+    return widget.sessions.where((s) {
+      final dt = s.completedAt;
+      return switch (_period) {
+        _StatsPeriod.day =>
+          dt.year == now.year && dt.month == now.month && dt.day == now.day,
+        _StatsPeriod.week => dt.isAfter(
+            DateTime(now.year, now.month, now.day - (now.weekday - 1))
+                .subtract(const Duration(seconds: 1)),
           ),
-        );
-      }
-    }
+        _StatsPeriod.month => dt.year == now.year && dt.month == now.month,
+        _StatsPeriod.all => true,
+      };
+    }).toList();
+  }
+
+  String get _periodLabel {
+    return switch (_period) {
+      _StatsPeriod.day => "Today's",
+      _StatsPeriod.week => 'Weekly',
+      _StatsPeriod.month => 'Monthly',
+      _StatsPeriod.all => 'All-Time',
+    };
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final now = DateTime.now();
+    final filtered = _filteredSessions();
+    final healthyFiltered = filtered.where((s) => s.isCompleted).toList();
+    final periodMinutes = healthyFiltered.fold<int>(0, (sum, s) => sum + s.durationMinutes);
 
-    final todayPomodoros = tasks.where((t) {
-      if (t.completedAt == null) return false;
-      return t.completedAt!.year == now.year &&
-          t.completedAt!.month == now.month &&
-          t.completedAt!.day == now.day;
-    }).fold<double>(0.0, (sum, t) => sum + t.completedPomodoros);
+    final todayCompletedSessions = widget.sessions
+        .where((s) =>
+            s.isCompleted &&
+            s.completedAt.year == now.year &&
+            s.completedAt.month == now.month &&
+            s.completedAt.day == now.day)
+        .length;
 
-    final todaySeconds = tasks.where((t) {
-      if (t.completedAt == null) return false;
-      return t.completedAt!.year == now.year &&
-          t.completedAt!.month == now.month &&
-          t.completedAt!.day == now.day;
-    }).fold<int>(0, (sum, t) => sum + t.timeSpentSeconds);
+    final goalTarget = widget.settings.dailyGoalPomodoros;
+    final goalProgress = goalTarget > 0 ? (todayCompletedSessions / goalTarget).clamp(0.0, 1.0) : 0.0;
+    final isGoalAchieved = todayCompletedSessions >= goalTarget;
 
-    final startOfWeek = DateTime(now.year, now.month, now.day - (now.weekday - 1));
-    final weekSeconds = tasks.where((t) {
-      if (t.completedAt == null) return false;
-      return t.completedAt!.isAfter(startOfWeek.subtract(const Duration(seconds: 1)));
-    }).fold<int>(0, (sum, t) => sum + t.timeSpentSeconds);
-
-    final totalSeconds = tasks.fold<int>(0, (sum, t) => sum + t.timeSpentSeconds);
-
-    final goalTarget = settings.dailyGoalPomodoros.toDouble();
-    final goalProgress = goalTarget > 0 ? (todayPomodoros / goalTarget).clamp(0.0, 1.0) : 0.0;
-    final isGoalAchieved = todayPomodoros >= goalTarget;
-
-    final totalCompletedTasks = tasks.where((t) => t.isCompleted).length;
-    final totalFocusHours = totalSeconds / 3600.0;
-    final totalPomodorosCompleted = tasks.fold<double>(0.0, (sum, t) => sum + t.completedPomodoros);
-
-    final badges = FocusBadge.generate500Badges(
-      currentStreak: streakData.currentStreak,
-      longestStreak: streakData.longestStreak,
-      totalTasksCompleted: totalCompletedTasks,
-      totalFocusHours: totalFocusHours,
-      totalPomodorosCompleted: totalPomodorosCompleted,
-      activeDaysCount: streakData.activeDates.length,
-    );
+    // Project distribution for selected period
+    final Map<String, int> minutesByProject = {};
+    for (final s in healthyFiltered) {
+      final key = (s.projectId != null && s.projectId!.isNotEmpty) ? s.projectId! : '__general__';
+      minutesByProject[key] = (minutesByProject[key] ?? 0) + s.durationMinutes;
+    }
+    final sortedProjectEntries = minutesByProject.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Section with Title & Export Actions
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Row(
-                  children: const [
-                    Icon(Icons.calendar_month, color: AppConstants.primaryIndigo, size: 28),
-                    SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        'Focus Calendar',
-                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              // Header
               Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  const Text(
+                    'Forest & Stats',
+                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                  ),
                   OutlinedButton.icon(
-                    icon: const Icon(Icons.track_changes, size: 16),
-                    label: const Text('Set Goal'),
+                    icon: const Icon(Icons.flag_outlined, size: 16),
+                    label: const Text('Daily Goal'),
                     onPressed: () => _showSetGoalModal(context),
                   ),
                 ],
               ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          const Text('Nurture your focus, track garden vitality, and celebrate growth 🌸', style: TextStyle(color: Colors.grey)),
-          const SizedBox(height: 20),
+              const SizedBox(height: 14),
 
-          // Focus Time Breakdown Cards (Today, This Week, Total)
-          Row(
-            children: [
-              Expanded(
-                child: StatCard(
-                  title: 'Focus Today',
-                  value: _formatDuration(todaySeconds),
-                  icon: Icons.today,
-                  color: AppConstants.accentEmerald,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: StatCard(
-                  title: 'This Week',
-                  value: _formatDuration(weekSeconds),
-                  icon: Icons.date_range,
-                  color: AppConstants.primaryIndigo,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: StatCard(
-                  title: 'Total Focus',
-                  value: _formatDuration(totalSeconds),
-                  icon: Icons.all_inclusive,
-                  color: AppConstants.warningAmber,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // Daily Goal Progress Card
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: isDark ? AppConstants.darkSurface : AppConstants.lightSurface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: isGoalAchieved ? AppConstants.accentEmerald : AppConstants.primaryIndigo.withValues(alpha: 0.2),
-                width: 2,
-              ),
-              boxShadow: isDark
-                  ? []
-                  : [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.05),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      )
-                    ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          isGoalAchieved ? Icons.local_florist : Icons.spa,
-                          color: isGoalAchieved ? AppConstants.accentEmerald : AppConstants.primaryIndigo,
-                        ),
-                        const SizedBox(width: 8),
-                        const Text('Today\'s Daily Focus', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      ],
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: (isGoalAchieved ? AppConstants.accentEmerald : AppConstants.primaryIndigo).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'Target: ${settings.dailyGoalPomodoros} Sessions (${settings.dailyGoalPomodoros * settings.defaultPomodoroMinutes}m)',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                          color: isGoalAchieved ? AppConstants.accentEmerald : AppConstants.primaryIndigo,
-                        ),
-                      ),
-                    ),
+              // Period Segmented Selector (Day / Week / Month / All)
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<_StatsPeriod>(
+                  segments: const [
+                    ButtonSegment(value: _StatsPeriod.day, label: Text('Day')),
+                    ButtonSegment(value: _StatsPeriod.week, label: Text('Week')),
+                    ButtonSegment(value: _StatsPeriod.month, label: Text('Month')),
+                    ButtonSegment(value: _StatsPeriod.all, label: Text('All')),
                   ],
+                  selected: {_period},
+                  onSelectionChanged: (selection) {
+                    setState(() => _period = selection.first);
+                  },
                 ),
-                const SizedBox(height: 14),
+              ),
+              const SizedBox(height: 16),
 
-                // Goal Progress Bar
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: LinearProgressIndicator(
-                    value: goalProgress,
-                    minHeight: 12,
-                    backgroundColor: isDark ? Colors.white10 : Colors.black12,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      isGoalAchieved ? AppConstants.accentEmerald : AppConstants.primaryIndigo,
+              // Forest Garden Meadow
+              ForestGardenWidget(
+                sessions: filtered,
+                periodLabel: _periodLabel,
+              ),
+              const SizedBox(height: 16),
+
+              // 4 Key Stat Cards
+              Row(
+                children: [
+                  Expanded(
+                    child: StatCard(
+                      title: 'Focus Time',
+                      value: _formatMinutes(periodMinutes),
+                      icon: Icons.schedule,
+                      color: AppConstants.primaryForest,
                     ),
                   ),
-                ),
-                const SizedBox(height: 10),
-
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Today\'s Focus Flow: ${todayPomodoros % 1 == 0 ? todayPomodoros.toInt() : todayPomodoros.toStringAsFixed(1)} Sessions Nurtured 🌿',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: StatCard(
+                      title: 'Trees Grown',
+                      value: '${healthyFiltered.length}',
+                      icon: Icons.park,
+                      color: AppConstants.accentTeal,
                     ),
-                    if (isGoalAchieved)
-                      Row(
-                        children: const [
-                          Icon(Icons.local_florist, size: 16, color: AppConstants.accentEmerald),
-                          SizedBox(width: 4),
-                          Text(
-                            'Goal Nurtured! 🌸',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: AppConstants.accentEmerald,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: StatCard(
+                      title: 'Current Streak',
+                      value: '${widget.streakData.currentStreak}d',
+                      icon: Icons.eco,
+                      color: AppConstants.primaryIndigo,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: StatCard(
+                      title: 'Best Streak',
+                      value: '${widget.streakData.longestStreak}d',
+                      icon: Icons.emoji_events_outlined,
+                      color: AppConstants.warningAmber,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+
+              // Daily Goal Progress
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: isDark ? AppConstants.darkSurface : AppConstants.lightSurface,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: isGoalAchieved
+                        ? AppConstants.primaryForest
+                        : AppConstants.primaryForest.withValues(alpha: 0.2),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              isGoalAchieved ? Icons.check_circle : Icons.track_changes,
+                              color: AppConstants.primaryForest,
+                              size: 20,
                             ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              "Today's Focus Goal",
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          '$todayCompletedSessions / $goalTarget sessions',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AppConstants.primaryForest,
                           ),
-                        ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(
+                        value: goalProgress,
+                        minHeight: 10,
+                        backgroundColor: isDark ? Colors.white10 : Colors.black12,
+                        valueColor: const AlwaysStoppedAnimation<Color>(AppConstants.primaryForest),
                       ),
+                    ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 18),
+
+              // Project Focus Breakdown
+              if (sortedProjectEntries.isNotEmpty) ...[
+                const Text(
+                  'Time by Project',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppConstants.darkSurface : AppConstants.lightSurface,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    children: sortedProjectEntries.map((entry) {
+                      final proj = widget.projects.where((p) => p.id == entry.key).firstOrNull;
+                      final name = proj?.name ?? 'General';
+                      final color = proj?.color ?? Colors.grey;
+                      final ratio = periodMinutes > 0 ? entry.value / periodMinutes : 0.0;
+
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 10,
+                                      height: 10,
+                                      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                                  ],
+                                ),
+                                Text(
+                                  '${_formatMinutes(entry.value)} (${(ratio * 100).round()}%)',
+                                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                value: ratio,
+                                minHeight: 8,
+                                backgroundColor: isDark ? Colors.white10 : Colors.black12,
+                                valueColor: AlwaysStoppedAnimation<Color>(color),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+                const SizedBox(height: 22),
               ],
-            ),
-          ),
-          const SizedBox(height: 24),
 
-          // Interactive Monthly Calendar View
-          const Text(
-            'Monthly Activity Calendar',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              // Monthly Activity Calendar
+              const Text(
+                'Activity Calendar',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 10),
+              FocusCalendarWidget(
+                activeGoalDates: widget.streakData.activeDates,
+                sessions: widget.sessions,
+                dailyGoalPomodoros: widget.settings.dailyGoalPomodoros,
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
-          const Text('Days highlighted in green indicating focus nurtured 🌿', style: TextStyle(fontSize: 12, color: Colors.grey)),
-          const SizedBox(height: 12),
-
-          FocusCalendarWidget(
-            activeGoalDates: streakData.activeDates,
-            tasks: tasks,
-            dailyGoalPomodoros: settings.dailyGoalPomodoros,
-          ),
-          const SizedBox(height: 28),
-
-          // Streak & Milestones Section (Moved toward the end of scroll)
-          StreakBadgeCard(
-            streakData: streakData,
-            badges: badges,
-          ),
-        ],
+        ),
       ),
     );
   }

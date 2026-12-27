@@ -1,22 +1,26 @@
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
+import '../models/focus_session.dart';
 import '../models/project.dart';
 import '../models/task.dart';
 import '../widgets/add_project_dialog.dart';
 import '../widgets/add_task_modal.dart';
-
-// Extracted Widgets
 import '../widgets/project_filter_dropdown.dart';
-import '../widgets/task_list_item.dart';
 import '../widgets/quick_focus_widget.dart';
+import '../widgets/task_list_item.dart';
+
+enum _TaskScope { all, today, upcoming }
 
 class TasksAndRemindersTab extends StatefulWidget {
   final List<Project> projects;
   final List<Task> tasks;
+  final List<FocusSession> sessions;
   final Task? activeTask;
   final bool isTimerRunning;
+  final int defaultPomodoroMinutes;
   final Function(Task) onToggleTaskTimer;
-  final Function(Task) onCompleteTaskDirectly;
+  final void Function(Task, bool) onSetTaskCompleted;
+  final ValueChanged<String> onDeleteTask;
   final Function(Task) onAddTask;
   final Function(Task)? onUpdateTask;
   final Function(Project) onAddProject;
@@ -25,20 +29,23 @@ class TasksAndRemindersTab extends StatefulWidget {
   final VoidCallback? onQuickStartFocus;
 
   const TasksAndRemindersTab({
-    Key? key,
+    super.key,
     required this.projects,
     required this.tasks,
+    required this.sessions,
     required this.activeTask,
     required this.isTimerRunning,
+    required this.defaultPomodoroMinutes,
     required this.onToggleTaskTimer,
-    required this.onCompleteTaskDirectly,
+    required this.onSetTaskCompleted,
+    required this.onDeleteTask,
     required this.onAddTask,
     this.onUpdateTask,
     required this.onAddProject,
     this.onUpdateProject,
     this.onDeleteProject,
     this.onQuickStartFocus,
-  }) : super(key: key);
+  });
 
   @override
   State<TasksAndRemindersTab> createState() => _TasksAndRemindersTabState();
@@ -46,13 +53,13 @@ class TasksAndRemindersTab extends StatefulWidget {
 
 class _TasksAndRemindersTabState extends State<TasksAndRemindersTab> {
   String? _selectedProjectId;
+  _TaskScope _scope = _TaskScope.all;
+  bool _showCompleted = false;
 
   void _showAddProjectDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (ctx) => AddProjectDialog(
-        onAddProject: widget.onAddProject,
-      ),
+      builder: (ctx) => AddProjectDialog(onAddProject: widget.onAddProject),
     );
   }
 
@@ -72,24 +79,52 @@ class _TasksAndRemindersTabState extends State<TasksAndRemindersTab> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Project'),
-        content: Text('Are you sure you want to delete "${project.name}"? Tasks associated with this project will not be deleted.'),
+        content: Text(
+          'Delete "${project.name}"? Its tasks will remain under General.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppConstants.errorRed,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () {
               Navigator.pop(ctx);
-              if (widget.onDeleteProject != null) {
-                widget.onDeleteProject!(project.id);
-                setState(() {
-                  _selectedProjectId = null;
-                });
-              }
+              widget.onDeleteProject?.call(project.id);
+              setState(() => _selectedProjectId = null);
             },
-            child: const Text('Delete', style: TextStyle(color: Colors.white)),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDeleteTask(BuildContext context, Task task) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Task'),
+        content: Text('Remove "${task.title}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppConstants.errorRed,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              Navigator.pop(ctx);
+              widget.onDeleteTask(task.id);
+            },
+            child: const Text('Delete'),
           ),
         ],
       ),
@@ -106,6 +141,7 @@ class _TasksAndRemindersTabState extends State<TasksAndRemindersTab> {
       builder: (ctx) => AddTaskModal(
         projects: widget.projects,
         initialProjectId: _selectedProjectId,
+        defaultDurationMinutes: widget.defaultPomodoroMinutes,
         onAddTask: widget.onAddTask,
         onUpdateTask: widget.onUpdateTask,
       ),
@@ -122,163 +158,319 @@ class _TasksAndRemindersTabState extends State<TasksAndRemindersTab> {
       builder: (ctx) => AddTaskModal(
         projects: widget.projects,
         taskToEdit: task,
+        defaultDurationMinutes: widget.defaultPomodoroMinutes,
         onAddTask: widget.onAddTask,
         onUpdateTask: widget.onUpdateTask,
       ),
     );
   }
 
+  int _priorityRank(String priority) {
+    switch (priority) {
+      case 'High':
+        return 0;
+      case 'Medium':
+        return 1;
+      case 'Low':
+      default:
+        return 2;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final selectedProject = widget.projects.where((p) => p.id == _selectedProjectId).firstOrNull;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final selectedProject =
+        widget.projects.where((p) => p.id == _selectedProjectId).firstOrNull;
 
-    final filteredTasks = _selectedProjectId == null
-        ? widget.tasks.where((t) => !t.isCompleted).toList()
-        : widget.tasks.where((t) => !t.isCompleted && t.projectId == _selectedProjectId).toList();
+    final now = DateTime.now();
+    final todayFocusMinutes = widget.sessions
+        .where((s) =>
+            s.isCompleted &&
+            s.completedAt.year == now.year &&
+            s.completedAt.month == now.month &&
+            s.completedAt.day == now.day)
+        .fold<int>(0, (sum, s) => sum + s.durationMinutes);
 
-    return Padding(
-      padding: const EdgeInsets.all(16.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: const [
-                  Icon(Icons.folder, color: AppConstants.primaryIndigo, size: 28),
-                  SizedBox(width: 8),
-                  Text(
-                    'Projects & Tasks',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.create_new_folder, size: 18),
-                    label: const Text('Project'),
-                    onPressed: () => _showAddProjectDialog(context),
-                  ),
-                  const SizedBox(width: 8),
-                  FloatingActionButton.small(
-                    onPressed: () => _showAddTaskBottomSheet(context),
-                    backgroundColor: AppConstants.primaryIndigo,
-                    child: const Icon(Icons.add),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
+    final pendingTasks = widget.tasks.where((t) {
+      if (t.isCompleted) return false;
+      if (_selectedProjectId != null && t.projectId != _selectedProjectId) {
+        return false;
+      }
+      return switch (_scope) {
+        _TaskScope.all => true,
+        _TaskScope.today => t.isDueToday || t.isOverdue,
+        _TaskScope.upcoming => t.isUpcoming,
+      };
+    }).toList()
+      ..sort((a, b) => _priorityRank(a.priority).compareTo(_priorityRank(b.priority)));
 
-          // In-App Quick Start Focus Launcher Widget
-          if (widget.onQuickStartFocus != null)
-            QuickFocusWidget(
-              activeTask: widget.activeTask,
-              isTimerRunning: widget.isTimerRunning,
-              onQuickStartFocus: widget.onQuickStartFocus!,
-            ),
+    final completedTasks = widget.tasks.where((t) {
+      if (!t.isCompleted) return false;
+      if (_selectedProjectId != null && t.projectId != _selectedProjectId) {
+        return false;
+      }
+      return true;
+    }).toList();
 
-          // Project Filter Dropdown & Controls
-          ProjectFilterDropdown(
-            projects: widget.projects,
-            selectedProjectId: _selectedProjectId,
-            onChanged: (val) {
-              setState(() {
-                _selectedProjectId = val;
-              });
-            },
-          ),
+    final estMinutesLeft = pendingTasks.fold<int>(
+      0,
+      (sum, t) =>
+          sum +
+          ((t.estimatedPomodoros - t.completedPomodoros).clamp(0, 99) * t.durationMinutes).round(),
+    );
 
-          if (selectedProject != null) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: selectedProject.color.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: selectedProject.color.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.folder, size: 18, color: selectedProject.color),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      selectedProject.name,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: selectedProject.color,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.edit, size: 18),
-                    tooltip: 'Edit Project',
-                    onPressed: () => _showEditProjectDialog(context, selectedProject),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                    tooltip: 'Delete Project',
-                    onPressed: () => _confirmDeleteProject(context, selectedProject),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          const SizedBox(height: 16),
-
-          // Tasks Grouped View
-          if (filteredTasks.isEmpty)
-            Expanded(
-              child: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _showAddTaskBottomSheet(context),
+        backgroundColor: AppConstants.primaryForestDark,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        label: const Text('New Task'),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Icon(Icons.folder_open, size: 64, color: Colors.grey),
-                    const SizedBox(height: 12),
-                    Text(
-                      widget.projects.isEmpty
-                          ? 'No projects created yet. Click "+ Project" to create one.'
-                          : 'No pending tasks in this project. Click "+" to create one.',
-                      style: const TextStyle(color: Colors.grey),
-                      textAlign: TextAlign.center,
+                    const Text(
+                      'Tasks',
+                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+                      label: const Text('Project'),
+                      onPressed: () => _showAddProjectDialog(context),
                     ),
                   ],
                 ),
-              ),
-            )
-          else
-            Expanded(
-              child: ListView.builder(
-                itemCount: filteredTasks.length,
-                itemBuilder: (context, index) {
-                  final task = filteredTasks[index];
-                  final isCurrentActive = widget.activeTask?.id == task.id;
-                  final isRunning = isCurrentActive && widget.isTimerRunning;
+                const SizedBox(height: 12),
 
-                  final proj = widget.projects.firstWhere(
-                    (p) => p.id == task.projectId,
-                    orElse: () => Project(id: '0', name: 'General', color: Colors.grey),
-                  );
+                // Focus To-Do style summary metrics strip
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppConstants.darkSurface : AppConstants.lightSurface,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _summaryMetric('Est. Time', '${estMinutesLeft}m', AppConstants.primaryIndigo),
+                      _summaryMetric('To Do', '${pendingTasks.length}', AppConstants.warningAmber),
+                      _summaryMetric('Focused Today', '${todayFocusMinutes}m', AppConstants.primaryForest),
+                      _summaryMetric('Done', '${completedTasks.length}', AppConstants.accentTeal),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
 
-                  return TaskListItem(
-                    task: task,
-                    project: proj,
-                    isCurrentActive: isCurrentActive,
-                    isRunning: isRunning,
-                    onCompleteTaskDirectly: widget.onCompleteTaskDirectly,
-                    onToggleTaskTimer: widget.onToggleTaskTimer,
-                    onEditTask: (t) => _showEditTaskBottomSheet(context, t),
-                  );
-                },
-              ),
+                // Quick Focus banner
+                if (widget.onQuickStartFocus != null)
+                  QuickFocusWidget(
+                    activeTask: widget.activeTask,
+                    isTimerRunning: widget.isTimerRunning,
+                    defaultMinutes: widget.defaultPomodoroMinutes,
+                    onQuickStartFocus: widget.onQuickStartFocus!,
+                  ),
+
+                // Smart filter chips + Project dropdown
+                Row(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            ChoiceChip(
+                              label: const Text('All'),
+                              selected: _scope == _TaskScope.all,
+                              onSelected: (_) => setState(() => _scope = _TaskScope.all),
+                            ),
+                            const SizedBox(width: 6),
+                            ChoiceChip(
+                              label: const Text('Today'),
+                              selected: _scope == _TaskScope.today,
+                              onSelected: (_) => setState(() => _scope = _TaskScope.today),
+                            ),
+                            const SizedBox(width: 6),
+                            ChoiceChip(
+                              label: const Text('Upcoming'),
+                              selected: _scope == _TaskScope.upcoming,
+                              onSelected: (_) => setState(() => _scope = _TaskScope.upcoming),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 170,
+                      child: ProjectFilterDropdown(
+                        projects: widget.projects,
+                        selectedProjectId: _selectedProjectId,
+                        onChanged: (val) => setState(() => _selectedProjectId = val),
+                      ),
+                    ),
+                  ],
+                ),
+
+                if (selectedProject != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: selectedProject.color.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: selectedProject.color.withValues(alpha: 0.3)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.folder, size: 18, color: selectedProject.color),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            selectedProject.name,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: selectedProject.color,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          tooltip: 'Edit Project',
+                          onPressed: () => _showEditProjectDialog(context, selectedProject),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 18, color: AppConstants.errorRed),
+                          tooltip: 'Delete Project',
+                          onPressed: () => _confirmDeleteProject(context, selectedProject),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+
+                // Task list + collapsible completed section
+                Expanded(
+                  child: pendingTasks.isEmpty && completedTasks.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.task_alt, size: 56, color: Colors.grey),
+                              const SizedBox(height: 10),
+                              Text(
+                                _scope == _TaskScope.all
+                                    ? 'No tasks yet. Tap "New Task" to plan your focus.'
+                                    : 'No tasks match this filter.',
+                                style: const TextStyle(color: Colors.grey),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.only(bottom: 88),
+                          children: [
+                            ...pendingTasks.map((task) {
+                              final isCurrentActive = widget.activeTask?.id == task.id;
+                              final isRunning = isCurrentActive && widget.isTimerRunning;
+                              final proj = widget.projects.firstWhere(
+                                (p) => p.id == task.projectId,
+                                orElse: () => Project(id: '0', name: 'General', color: Colors.grey),
+                              );
+
+                              return TaskListItem(
+                                task: task,
+                                project: proj,
+                                isCurrentActive: isCurrentActive,
+                                isRunning: isRunning,
+                                onToggleCompleted: (val) => widget.onSetTaskCompleted(task, val),
+                                onToggleTaskTimer: widget.onToggleTaskTimer,
+                                onEditTask: (t) => _showEditTaskBottomSheet(context, t),
+                                onDeleteTask: (t) => _confirmDeleteTask(context, t),
+                              );
+                            }),
+                            if (completedTasks.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => setState(() => _showCompleted = !_showCompleted),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        _showCompleted
+                                            ? Icons.keyboard_arrow_down
+                                            : Icons.keyboard_arrow_right,
+                                        color: Colors.grey,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        'Completed (${completedTasks.length})',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.grey,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (_showCompleted)
+                                ...completedTasks.map((task) {
+                                  final proj = widget.projects.firstWhere(
+                                    (p) => p.id == task.projectId,
+                                    orElse: () => Project(id: '0', name: 'General', color: Colors.grey),
+                                  );
+                                  return TaskListItem(
+                                    task: task,
+                                    project: proj,
+                                    isCurrentActive: false,
+                                    isRunning: false,
+                                    onToggleCompleted: (val) => widget.onSetTaskCompleted(task, val),
+                                    onToggleTaskTimer: widget.onToggleTaskTimer,
+                                    onDeleteTask: (t) => _confirmDeleteTask(context, t),
+                                  );
+                                }),
+                            ],
+                          ],
+                        ),
+                ),
+              ],
             ),
-        ],
+          ),
+        ),
       ),
+    );
+  }
+
+  Widget _summaryMetric(String label, String value, Color color) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11, color: Colors.grey),
+        ),
+      ],
     );
   }
 }

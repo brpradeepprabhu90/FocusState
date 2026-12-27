@@ -1,237 +1,357 @@
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
-import '../models/app_settings.dart';
 import '../models/task.dart';
+import '../models/tree_species.dart';
+import 'growing_tree_widget.dart';
+
+enum TimerMode { focus, shortBreak, longBreak }
 
 class TimerDisplay extends StatelessWidget {
   final Task? activeTask;
+  final TimerMode mode;
   final bool isTimerRunning;
-  final AppSettings settings;
   final int secondsLeft;
-  final String currentStage;
+  final int totalSessionSeconds;
+  final int completedInCycle;
+  final int sessionsBeforeLongBreak;
+  final TreeSpecies selectedSpecies;
   final VoidCallback onSelectTaskPrompt;
+  final VoidCallback onClearActiveTask;
+  final VoidCallback onCompleteActiveTask;
+  final VoidCallback onTapTree;
+  final ValueChanged<TimerMode> onModeChanged;
+  final ValueChanged<int> onSelectDurationPreset;
   final VoidCallback onPauseTimer;
   final VoidCallback onResumeTimer;
   final VoidCallback onStopTimer;
+  final VoidCallback onSkipBreak;
 
   const TimerDisplay({
-    Key? key,
+    super.key,
     required this.activeTask,
+    required this.mode,
     required this.isTimerRunning,
-    required this.settings,
     required this.secondsLeft,
-    required this.currentStage,
+    required this.totalSessionSeconds,
+    required this.completedInCycle,
+    required this.sessionsBeforeLongBreak,
+    required this.selectedSpecies,
     required this.onSelectTaskPrompt,
+    required this.onClearActiveTask,
+    required this.onCompleteActiveTask,
+    required this.onTapTree,
+    required this.onModeChanged,
+    required this.onSelectDurationPreset,
     required this.onPauseTimer,
     required this.onResumeTimer,
     required this.onStopTimer,
-  }) : super(key: key);
+    required this.onSkipBreak,
+  });
 
   String get _timeString {
-    final absSeconds = secondsLeft.abs();
-    final minutes = (absSeconds / 60).floor();
-    final remainingSeconds = absSeconds % 60;
-    final sign = secondsLeft < 0 ? '-' : '';
-    return '$sign${minutes.toString().padLeft(2, '0')}:${remainingSeconds.toString().padLeft(2, '0')}';
+    final absSeconds = secondsLeft.clamp(0, 999999);
+    final minutes = (absSeconds ~/ 60).toString().padLeft(2, '0');
+    final remainingSeconds = (absSeconds % 60).toString().padLeft(2, '0');
+    return '$minutes:$remainingSeconds';
   }
 
   @override
   Widget build(BuildContext context) {
-    final totalSeconds = (activeTask?.durationMinutes ?? settings.defaultPomodoroMinutes) * 60;
-    final progress = totalSeconds > 0
-        ? (secondsLeft > 0 ? secondsLeft / totalSeconds : 0.0)
-        : 1.0;
-
-    final isOvertime = secondsLeft < 0;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isBreak = mode != TimerMode.focus;
+    final elapsedFraction = totalSessionSeconds > 0
+        ? (1.0 - (secondsLeft / totalSessionSeconds)).clamp(0.0, 1.0)
+        : 0.0;
+    final accentColor = isBreak ? AppConstants.accentSky : selectedSpecies.primaryColor;
+
+    // Show tree preview at full bloom when idle so users see the species they chose,
+    // and smoothly grow from seed -> full tree while a focus session is active!
+    final visualProgress = isTimerRunning || secondsLeft < totalSessionSeconds
+        ? elapsedFraction
+        : 0.92;
 
     return Column(
       children: [
-        // Active Task Header Banner
+        // Mode Switcher Pill (Focus / Short Break / Long Break)
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: isDark ? AppConstants.darkSurface : AppConstants.lightSurfaceAlt,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            children: [
+              _modeChip('Focus', TimerMode.focus, isDark),
+              _modeChip('Short Break', TimerMode.shortBreak, isDark),
+              _modeChip('Long Break', TimerMode.longBreak, isDark),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Active Task Banner
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
             color: isDark ? AppConstants.darkSurface : AppConstants.lightSurface,
             borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isTimerRunning
+                  ? accentColor.withValues(alpha: 0.45)
+                  : Colors.transparent,
+            ),
             boxShadow: isDark
                 ? []
                 : [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
+                      color: Colors.black.withValues(alpha: 0.04),
                       blurRadius: 10,
                       offset: const Offset(0, 4),
-                    )
+                    ),
                   ],
           ),
           child: Row(
             children: [
               Icon(
-                Icons.play_circle_fill,
-                color: isOvertime
-                    ? AppConstants.errorRed
-                    : (isTimerRunning ? AppConstants.accentEmerald : Colors.grey),
+                isBreak ? Icons.coffee : Icons.flag_circle,
+                color: activeTask != null || isBreak ? accentColor : Colors.grey,
+                size: 26,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isTimerRunning ? 'FOCUS SESSION IN PROGRESS' : 'ACTIVE FOCUS TASK',
+                      isBreak
+                          ? (mode == TimerMode.longBreak ? 'LONG BREAK' : 'SHORT BREAK')
+                          : (activeTask != null ? 'FOCUSING ON' : 'FREE FOCUS'),
                       style: TextStyle(
-                        fontSize: 11,
-                        color: isTimerRunning ? AppConstants.accentEmerald : Colors.grey,
+                        fontSize: 10,
+                        letterSpacing: 0.8,
+                        color: accentColor,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     Text(
-                      activeTask?.title ?? 'Default Focus Session (${settings.defaultPomodoroMinutes}m)',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      isBreak
+                          ? 'Step away, stretch, and hydrate.'
+                          : (activeTask?.title ?? 'Select a task or start planting'),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (activeTask != null)
+                    if (!isBreak && activeTask != null)
                       Padding(
-                        padding: const EdgeInsets.only(top: 4.0),
+                        padding: const EdgeInsets.only(top: 2),
                         child: Text(
-                          'Pomodoros: ${activeTask!.formattedCompletedPomodoros} / ${activeTask!.estimatedPomodoros}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: AppConstants.accentIndigoSoft,
-                          ),
+                          '${activeTask!.formattedCompletedPomodoros} / ${activeTask!.estimatedPomodoros} sessions · ${activeTask!.durationMinutes}m each',
+                          style: const TextStyle(fontSize: 11, color: Colors.grey),
                         ),
                       ),
                   ],
                 ),
               ),
-              if (activeTask == null)
-                TextButton.icon(
-                  icon: const Icon(Icons.touch_app),
-                  label: const Text('Pick Task'),
+              if (!isBreak && activeTask == null)
+                TextButton(
                   onPressed: onSelectTaskPrompt,
+                  child: const Text('Pick Task'),
                 )
+              else if (!isBreak && activeTask != null && !isTimerRunning) ...[
+                IconButton(
+                  icon: const Icon(Icons.check_circle_outline, color: AppConstants.primaryForest),
+                  tooltip: 'Mark Task Complete',
+                  onPressed: onCompleteActiveTask,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, size: 18, color: Colors.grey),
+                  tooltip: 'Detach Task',
+                  onPressed: onClearActiveTask,
+                ),
+              ],
             ],
           ),
         ),
         const SizedBox(height: 24),
 
-        // Main Circle Timer
-        Center(
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              SizedBox(
-                width: 240,
-                height: 240,
-                child: CircularProgressIndicator(
-                  value: progress,
-                  strokeWidth: 12,
-                  backgroundColor: isDark ? Colors.white10 : Colors.black12,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    isTimerRunning ? AppConstants.accentEmerald : AppConstants.primaryIndigo,
+        // Forest Growing Ring
+        GestureDetector(
+          onTap: isBreak || isTimerRunning ? null : onTapTree,
+          child: SizedBox(
+            width: 264,
+            height: 264,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox(
+                  width: 264,
+                  height: 264,
+                  child: CircularProgressIndicator(
+                    value: 1.0 - elapsedFraction,
+                    strokeWidth: 12,
+                    strokeCap: StrokeCap.round,
+                    backgroundColor: isDark ? Colors.white10 : Colors.black12,
+                    valueColor: AlwaysStoppedAnimation<Color>(accentColor),
                   ),
                 ),
-              ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _timeString,
-                    style: TextStyle(
-                      fontSize: 50,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 2,
-                      color: isDark ? Colors.white : AppConstants.darkBackground,
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GrowingTreeWidget(
+                      species: selectedSpecies,
+                      progress: visualProgress,
+                      isBreak: isBreak,
+                      size: 132,
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: (secondsLeft <= 0 && isTimerRunning
-                              ? AppConstants.primaryIndigo
-                              : (isTimerRunning ? AppConstants.accentEmerald : AppConstants.primaryIndigo))
-                          .withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(20),
+                    const SizedBox(height: 2),
+                    Text(
+                      _timeString,
+                      style: TextStyle(
+                        fontSize: 44,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 2,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: isDark ? Colors.white : AppConstants.darkBackground,
+                      ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          secondsLeft <= 0 && isTimerRunning
-                              ? Icons.auto_awesome
-                              : (isTimerRunning ? Icons.play_arrow : Icons.bolt),
-                          size: 14,
-                          color: secondsLeft <= 0 && isTimerRunning
-                              ? AppConstants.primaryIndigo
-                              : (isTimerRunning ? AppConstants.accentEmerald : AppConstants.accentIndigoSoft),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          secondsLeft <= 0 && isTimerRunning
-                              ? 'HYPERFOCUS MODE ✨'
-                              : (isTimerRunning ? 'IN FOCUS' : currentStage.toUpperCase()),
-                          style: TextStyle(
-                            color: secondsLeft <= 0 && isTimerRunning
-                                ? AppConstants.primaryIndigo
-                                : (isTimerRunning ? AppConstants.accentEmerald : AppConstants.accentIndigoSoft),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
+                    if (!isBreak)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            selectedSpecies.name,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: isTimerRunning ? accentColor : Colors.grey,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
+                          if (!isTimerRunning) ...[
+                            const SizedBox(width: 4),
+                            const Icon(Icons.tune, size: 13, color: Colors.grey),
+                          ],
+                        ],
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 14),
 
-        // Timer Explicit Controls: PLAY/PAUSE, STOP
+        // Pomodoro cycle dots (e.g. ● ● ○ ○)
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(sessionsBeforeLongBreak, (index) {
+            final filled = index < (completedInCycle % sessionsBeforeLongBreak);
+            return Container(
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: filled
+                    ? AppConstants.primaryForest
+                    : (isDark ? Colors.white24 : Colors.black12),
+              ),
+            );
+          }),
+        ),
+        const SizedBox(height: 16),
+
+        // Quick duration presets (only when focus timer is idle)
+        if (!isBreak && !isTimerRunning && activeTask == null) ...[
+          Wrap(
+            spacing: 8,
+            children: AppConstants.focusDurationPresets.map((mins) {
+              final selected = (totalSessionSeconds ~/ 60) == mins;
+              return ChoiceChip(
+                label: Text('${mins}m'),
+                selected: selected,
+                selectedColor: selectedSpecies.primaryColor.withValues(alpha: 0.25),
+                onSelected: (_) => onSelectDurationPreset(mins),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 18),
+        ] else
+          const SizedBox(height: 8),
+
+        // Explicit Controls
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            // TOGGLE PLAY / PAUSE BUTTON
             ElevatedButton.icon(
               icon: Icon(
-                  isTimerRunning ? Icons.pause : Icons.play_arrow,
-                  size: 24),
+                isTimerRunning ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                size: 26,
+              ),
               label: Text(
-                  isTimerRunning ? 'Pause' : 'Play',
-                  style: const TextStyle(fontSize: 15)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isTimerRunning
-                    ? AppConstants.warningAmber
-                    : AppConstants.accentEmerald,
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                isTimerRunning
+                    ? 'Pause'
+                    : (secondsLeft < totalSessionSeconds ? 'Resume' : (isBreak ? 'Start Break' : 'Plant & Focus')),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
               ),
-              onPressed: () {
-                if (isTimerRunning) {
-                  onPauseTimer();
-                } else {
-                  onResumeTimer();
-                }
-              },
-            ),
-            const SizedBox(width: 16),
-
-            // STOP BUTTON
-            ElevatedButton.icon(
-              icon: const Icon(Icons.stop, size: 24),
-              label: const Text('Stop', style: TextStyle(fontSize: 15)),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppConstants.errorRed,
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                backgroundColor: isTimerRunning ? AppConstants.warningAmber : accentColor,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               ),
-              onPressed: onStopTimer,
+              onPressed: isTimerRunning ? onPauseTimer : onResumeTimer,
             ),
+            if (isTimerRunning || secondsLeft < totalSessionSeconds) ...[
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                icon: Icon(isBreak ? Icons.skip_next : Icons.stop_rounded, size: 22),
+                label: Text(isBreak ? 'Skip' : 'Give Up'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: isBreak ? AppConstants.accentSky : AppConstants.errorRed,
+                  side: BorderSide(
+                    color: (isBreak ? AppConstants.accentSky : AppConstants.errorRed)
+                        .withValues(alpha: 0.5),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+                onPressed: isBreak ? onSkipBreak : onStopTimer,
+              ),
+            ],
           ],
         ),
       ],
+    );
+  }
+
+  Widget _modeChip(String label, TimerMode target, bool isDark) {
+    final selected = mode == target;
+    final activeColor = target == TimerMode.focus
+        ? AppConstants.primaryForest
+        : AppConstants.accentSky;
+
+    return Expanded(
+      child: GestureDetector(
+        onTap: isTimerRunning ? null : () => onModeChanged(target),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? activeColor.withValues(alpha: 0.18) : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+              color: selected
+                  ? activeColor
+                  : (isDark ? Colors.white60 : Colors.black54),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

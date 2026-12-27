@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../constants/app_constants.dart';
 import '../models/project.dart';
 
 class ProjectFilterDropdown extends StatelessWidget {
@@ -8,26 +7,27 @@ class ProjectFilterDropdown extends StatelessWidget {
   final ValueChanged<String?> onChanged;
 
   const ProjectFilterDropdown({
-    Key? key,
+    super.key,
     required this.projects,
     required this.selectedProjectId,
     required this.onChanged,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
     return DropdownButtonFormField<String?>(
-      value: selectedProjectId,
+      initialValue: selectedProjectId,
+      isExpanded: true,
       decoration: InputDecoration(
-        labelText: 'Filter by Project',
-        prefixIcon: const Icon(Icons.filter_alt, color: AppConstants.primaryIndigo),
+        labelText: 'Project',
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        isDense: true,
       ),
       items: [
         const DropdownMenuItem<String?>(
           value: null,
-          child: Text('All Projects'),
+          child: Text('All Projects', overflow: TextOverflow.ellipsis),
         ),
         ...projects.map((proj) {
           return DropdownMenuItem<String?>(
@@ -35,12 +35,12 @@ class ProjectFilterDropdown extends StatelessWidget {
             child: Row(
               children: [
                 Icon(Icons.folder, size: 16, color: proj.color),
-                const SizedBox(width: 8),
-                Text(proj.name),
+                const SizedBox(width: 6),
+                Expanded(child: Text(proj.name, overflow: TextOverflow.ellipsis)),
               ],
             ),
           );
-        }).toList(),
+        }),
       ],
       onChanged: onChanged,
     );

@@ -1,37 +1,19 @@
 # FlowState
 
-FlowState is a high-performance productivity and focus application built with Flutter. It is designed to help users enter and maintain deep work states by combining Pomodoro-style task tracking with powerful, platform-specific distraction blockers and ambient focus sounds.
+FlowState is a Pomodoro focus app built with Flutter that combines **Focus To-Do** task management with a **Forest**-style growing tree garden.
 
 ## Core Features
 
-- **Robust Pomodoro Timer**: Track your focused work sessions with estimated vs. actual pomodoros. Built to run perfectly in the background or when the app is closed.
-- **Persistent Task Management**: Create, edit, and organize your tasks. All data is saved persistently and restored gracefully across app restarts.
-- **Ambient Focus Music**: Enhance your concentration with high-quality, perfectly looped ambient soundscapes, including native support for:
-  - Monsoon Breath
-  - Morning at the Ghat
-  - The Breathing Tide
-- **Intelligent App Blocker (Android Only)**: Leverage native Android Accessibility Services to forcefully block distracting applications (like social media or games) during active focus sessions.
-- **Multi-Platform Support**: Enjoy a seamless timer experience on both Mobile (Android/iOS) and Desktop (Linux/macOS/Windows) with platform-aware background process handling.
-
-- **Neurodivergent & ADHD-Friendly Design**: Includes specialized features designed to support neurodivergent workflows:
-  - **Hyperfocus Extension Mode**: Seamlessly extends timers when you're in the zone to prevent disruptive interruptions.
-  - **Spoon Theory Energy Calibration**: Tailor daily goals and tasks to match your available energy levels.
-  - **Living Focus Garden**: Visually track progress via a fluid, low-pressure growing garden instead of rigid numerical streaks.
-  - **Shame-Free Rest Days**: Take breaks without guilt or the fear of breaking consecutive streaks.
-  - **Mindful Friction Intercepts**: Gently intercepts impulse-driven behavior to prevent falling down distraction rabbit holes.
-
-## Architecture
-
-- Written in Dart using the **Flutter** framework.
-- Uses **SharedPreferences** for lightning-fast local state persistence.
-- Powered by **Flutter Background Service** for reliable mobile timer tracking.
-- Features native **Android MethodChannels** for robust Accessibility Service integration.
+- **Pomodoro Timer & Break Cycles**: Switch between Focus, Short Break, and Long Break with cycle tracking, quick duration presets (`15m`, `25m`, `45m`, `60m`), and optional auto-start.
+- **Growing Focus Trees**: Watch your chosen tree species grow from sprout to full canopy as you focus. Giving up mid-session plants a withered tree in your forest.
+- **Tree Species & Coins**: Earn coins for every completed session and unlock 6 distinct tree species (`Cedar Pine`, `Meadow Oak`, `Sakura`, `Autumn Maple`, `Zen Bamboo`, and `Violet Wisteria`).
+- **Tasks & Projects (Focus To-Do style)**: Organize tasks by project, set priority levels (`High`, `Medium`, `Low`), due dates, reminders, repeat schedules, and estimated Pomodoro counts. Filter by `All`, `Today`, or `Upcoming`, and toggle completed tasks.
+- **Forest & Analytics**: Explore your planted forest by `Day`, `Week`, `Month`, or `All`, tap any tree to inspect the session, view time spent per project, track daily goals, streaks, and browse the monthly activity calendar.
+- **Ambient Focus Sounds**: Loop built-in soundscapes (`Monsoon Breath`, `Morning at the Ghat`, `The Breathing Tide`).
+- **Android App Blocker**: Optional native Accessibility Service app blocker for Android devices.
 
 ## Getting Started
 
-1. Clone the repository.
-2. Ensure you have the Flutter SDK installed.
-3. Run `flutter pub get` to fetch all dependencies.
-4. Run `flutter run` on your target device or emulator.
-
-*Note: For the App Blocker features on Android, you will be prompted to grant Accessibility permissions upon starting your first focus session.*
+1. Ensure you have the Flutter SDK installed.
+2. Run `flutter pub get`.
+3. Run `flutter run` (or `flutter build web`).

@@ -9,13 +9,13 @@ class AmbientSoundSelector extends StatelessWidget {
   final VoidCallback onToggleMute;
 
   const AmbientSoundSelector({
-    Key? key,
+    super.key,
     required this.selectedSound,
     required this.soundVolume,
     required this.onSoundSelected,
     required this.onVolumeChanged,
     required this.onToggleMute,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -28,14 +28,14 @@ class AmbientSoundSelector extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: selectedSound != 'None'
-              ? AppConstants.primaryIndigo.withOpacity(0.5)
+              ? AppConstants.primaryForest.withValues(alpha: 0.5)
               : Colors.transparent,
         ),
         boxShadow: isDark
             ? []
             : [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
+                  color: Colors.black.withValues(alpha: 0.04),
                   blurRadius: 8,
                   offset: const Offset(0, 3),
                 )
@@ -49,7 +49,7 @@ class AmbientSoundSelector extends StatelessWidget {
             children: [
               Row(
                 children: const [
-                  Icon(Icons.graphic_eq, color: AppConstants.primaryIndigo, size: 20),
+                  Icon(Icons.graphic_eq, color: AppConstants.primaryForest, size: 20),
                   SizedBox(width: 8),
                   Text(
                     'Ambient Focus Sound',
@@ -76,7 +76,7 @@ class AmbientSoundSelector extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: isDark ? Colors.black26 : Colors.black.withOpacity(0.03),
+                color: isDark ? Colors.black26 : Colors.black.withValues(alpha: 0.03),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
@@ -87,7 +87,7 @@ class AmbientSoundSelector extends StatelessWidget {
                           ? Icons.volume_off
                           : (soundVolume < 0.5 ? Icons.volume_down : Icons.volume_up),
                       size: 20,
-                      color: soundVolume == 0 ? AppConstants.errorRed : AppConstants.primaryIndigo,
+                      color: soundVolume == 0 ? AppConstants.errorRed : AppConstants.primaryForest,
                     ),
                     tooltip: soundVolume == 0 ? 'Unmute' : 'Mute',
                     onPressed: onToggleMute,
@@ -98,9 +98,9 @@ class AmbientSoundSelector extends StatelessWidget {
                         trackHeight: 6,
                         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
                         overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                        activeTrackColor: AppConstants.primaryIndigo,
+                        activeTrackColor: AppConstants.primaryForest,
                         inactiveTrackColor: isDark ? Colors.white12 : Colors.black12,
-                        thumbColor: AppConstants.primaryIndigo,
+                        thumbColor: AppConstants.primaryForest,
                       ),
                       child: Slider(
                         value: soundVolume,
