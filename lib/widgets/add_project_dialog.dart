@@ -21,6 +21,7 @@ class AddProjectDialog extends StatefulWidget {
 class _AddProjectDialogState extends State<AddProjectDialog> {
   late TextEditingController _nameController;
   late Color _selectedColor;
+  String? _nameError;
 
   static const List<Color> _colorOptions = [
     AppConstants.primaryIndigo,
@@ -37,7 +38,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.project?.name ?? '');
-    _selectedColor = widget.project?.color ?? AppConstants.primaryIndigo;
+    _selectedColor = widget.project?.color ?? AppConstants.primaryForest;
   }
 
   @override
@@ -55,7 +56,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
         children: [
           Icon(
             isEditing ? Icons.edit : Icons.create_new_folder,
-            color: AppConstants.primaryIndigo,
+            color: AppConstants.primaryForest,
           ),
           const SizedBox(width: 8),
           Text(isEditing ? 'Edit Project' : 'Create New Project'),
@@ -69,11 +70,15 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
             TextField(
               controller: _nameController,
               autofocus: true,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
+              decoration: InputDecoration(
                 labelText: 'Project Name',
                 hintText: 'e.g. Mobile Development',
-                prefixIcon: Icon(Icons.folder_open),
-                border: OutlineInputBorder(
+                errorText: _nameError,
+                prefixIcon: const Icon(Icons.folder_open),
+                border: const OutlineInputBorder(
                   borderRadius: BorderRadius.all(Radius.circular(12)),
                 ),
               ),
@@ -134,31 +139,33 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
           icon: const Icon(Icons.save, size: 16),
           label: Text(isEditing ? 'Update' : 'Save Project'),
           style: ElevatedButton.styleFrom(
-            backgroundColor: AppConstants.primaryIndigo,
+            backgroundColor: AppConstants.primaryForestDark,
             foregroundColor: Colors.white,
           ),
           onPressed: () {
             final name = _nameController.text.trim();
-            if (name.isNotEmpty) {
-              if (isEditing && widget.onUpdateProject != null) {
-                widget.onUpdateProject!(
-                  Project(
-                    id: widget.project!.id,
-                    name: name,
-                    color: _selectedColor,
-                  ),
-                );
-              } else {
-                widget.onAddProject(
-                  Project(
-                    id: DateTime.now().millisecondsSinceEpoch.toString(),
-                    name: name,
-                    color: _selectedColor,
-                  ),
-                );
-              }
-              Navigator.pop(context);
+            if (name.isEmpty) {
+              setState(() => _nameError = 'Please enter a project name');
+              return;
             }
+            if (isEditing && widget.onUpdateProject != null) {
+              widget.onUpdateProject!(
+                Project(
+                  id: widget.project!.id,
+                  name: name,
+                  color: _selectedColor,
+                ),
+              );
+            } else {
+              widget.onAddProject(
+                Project(
+                  id: DateTime.now().millisecondsSinceEpoch.toString(),
+                  name: name,
+                  color: _selectedColor,
+                ),
+              );
+            }
+            Navigator.pop(context);
           },
         )
       ],

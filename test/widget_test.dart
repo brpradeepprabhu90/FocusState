@@ -1,10 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flow_state_app/app.dart';
+import 'package:flow_state_app/controllers/app_controller.dart';
 import 'package:flow_state_app/models/app_settings.dart';
 import 'package:flow_state_app/models/focus_session.dart';
+import 'package:flow_state_app/models/task.dart';
 import 'package:flow_state_app/models/tree_species.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('FlowStateApp smoke test', (WidgetTester tester) async {
     await tester.pumpWidget(const FlowStateApp());
     expect(find.byType(FlowStateApp), findsOneWidget);
@@ -48,5 +55,67 @@ void main() {
     expect(restored.treeSpeciesId, 'oak');
     expect(restored.isCompleted, true);
     expect(restored.coinsEarned, 25);
+  });
+
+  test('Completing a daily repeating task spawns the next occurrence', () async {
+    final controller = AppController();
+    await controller.init();
+    final task = Task(
+      id: 't_rep',
+      projectId: controller.projects.first.id,
+      title: 'Read 25m',
+      durationMinutes: 25,
+      dueDate: DateTime(2026, 12, 27),
+      repeatFrequency: 'Daily',
+    );
+    controller.addNewTask(task);
+
+    final spawned = controller.setTaskCompleted(task, true);
+    expect(spawned, isTrue);
+    expect(controller.tasks.length, 2);
+    expect(controller.tasks.last.isCompleted, isFalse);
+    expect(controller.tasks.last.dueDate, isNotNull);
+  });
+
+  test('Completing a session awards coins without auto-completing task', () async {
+    final controller = AppController();
+    await controller.init();
+    final task = Task(
+      id: 't_multi',
+      projectId: controller.projects.first.id,
+      title: 'Deep build',
+      durationMinutes: 25,
+      estimatedPomodoros: 4,
+    );
+    controller.addNewTask(task);
+    controller.selectTaskForFocus(task);
+
+    final session = controller.recordCompletedSession(
+      durationMinutes: 25,
+      startedAt: DateTime.now().subtract(const Duration(minutes: 25)),
+    );
+    expect(session.isCompleted, isTrue);
+    expect(controller.settings.focusCoins, 25);
+    expect(task.completedPomodoros, 1.0);
+    expect(task.isCompleted, isFalse);
+  });
+
+  test('Deleting active task clears activeTask and stops timer', () async {
+    final controller = AppController();
+    await controller.init();
+    final task = Task(
+      id: 't_del',
+      projectId: controller.projects.first.id,
+      title: 'Temp',
+      durationMinutes: 25,
+    );
+    controller.addNewTask(task);
+    controller.toggleTaskTimer(task);
+    expect(controller.activeTask?.id, 't_del');
+    expect(controller.isTimerRunning, isTrue);
+
+    controller.deleteTask('t_del');
+    expect(controller.activeTask, isNull);
+    expect(controller.isTimerRunning, isFalse);
   });
 }

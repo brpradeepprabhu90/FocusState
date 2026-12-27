@@ -62,7 +62,7 @@ class TimerDisplay extends StatelessWidget {
     final elapsedFraction = totalSessionSeconds > 0
         ? (1.0 - (secondsLeft / totalSessionSeconds)).clamp(0.0, 1.0)
         : 0.0;
-    final accentColor = isBreak ? AppConstants.accentSky : selectedSpecies.primaryColor;
+    final accentColor = isBreak ? AppConstants.accentTeal : selectedSpecies.primaryColor;
 
     // Show tree preview at full bloom when idle so users see the species they chose,
     // and smoothly grow from seed -> full tree while a focus session is active!
@@ -193,45 +193,51 @@ class TimerDisplay extends StatelessWidget {
                     valueColor: AlwaysStoppedAnimation<Color>(accentColor),
                   ),
                 ),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    GrowingTreeWidget(
-                      species: selectedSpecies,
-                      progress: visualProgress,
-                      isBreak: isBreak,
-                      size: 132,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _timeString,
-                      style: TextStyle(
-                        fontSize: 44,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 2,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: isDark ? Colors.white : AppConstants.darkBackground,
-                      ),
-                    ),
-                    if (!isBreak)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            selectedSpecies.name,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: isTimerRunning ? accentColor : Colors.grey,
-                            ),
+                Padding(
+                  padding: const EdgeInsets.all(22),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        GrowingTreeWidget(
+                          species: selectedSpecies,
+                          progress: visualProgress,
+                          isBreak: isBreak,
+                          size: 122,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _timeString,
+                          style: TextStyle(
+                            fontSize: 44,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 2,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: isDark ? Colors.white : AppConstants.darkBackground,
                           ),
-                          if (!isTimerRunning) ...[
-                            const SizedBox(width: 4),
-                            const Icon(Icons.tune, size: 13, color: Colors.grey),
-                          ],
-                        ],
-                      ),
-                  ],
+                        ),
+                        if (!isBreak)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                selectedSpecies.name,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: isTimerRunning ? accentColor : Colors.grey,
+                                ),
+                              ),
+                              if (!isTimerRunning) ...[
+                                const SizedBox(width: 4),
+                                const Icon(Icons.tune, size: 13, color: Colors.grey),
+                              ],
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -306,9 +312,9 @@ class TimerDisplay extends StatelessWidget {
                 icon: Icon(isBreak ? Icons.skip_next : Icons.stop_rounded, size: 22),
                 label: Text(isBreak ? 'Skip' : 'Give Up'),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: isBreak ? AppConstants.accentSky : AppConstants.errorRed,
+                  foregroundColor: isBreak ? AppConstants.accentTeal : AppConstants.errorRed,
                   side: BorderSide(
-                    color: (isBreak ? AppConstants.accentSky : AppConstants.errorRed)
+                    color: (isBreak ? AppConstants.accentTeal : AppConstants.errorRed)
                         .withValues(alpha: 0.5),
                   ),
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
@@ -327,7 +333,7 @@ class TimerDisplay extends StatelessWidget {
     final selected = mode == target;
     final activeColor = target == TimerMode.focus
         ? AppConstants.primaryForest
-        : AppConstants.accentSky;
+        : AppConstants.accentTeal;
 
     return Expanded(
       child: GestureDetector(

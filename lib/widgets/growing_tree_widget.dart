@@ -63,7 +63,7 @@ class _TreePainter extends CustomPainter {
       ..color = isWithered
           ? const Color(0xFF57534E).withValues(alpha: 0.45)
           : (isBreak
-              ? AppConstants.accentSky.withValues(alpha: 0.25)
+              ? AppConstants.accentTeal.withValues(alpha: 0.25)
               : const Color(0xFF10B981).withValues(alpha: 0.22));
     canvas.drawOval(
       Rect.fromCenter(
@@ -445,7 +445,7 @@ class _TreePainter extends CustomPainter {
     final cupTop = groundY - cupH - h * 0.02;
 
     // Warm cup body
-    final cupPaint = Paint()..color = AppConstants.accentSky.withValues(alpha: 0.85);
+    final cupPaint = Paint()..color = AppConstants.accentTeal.withValues(alpha: 0.85);
     final cupPath = Path()
       ..moveTo(cx - cupW / 2, cupTop)
       ..lineTo(cx + cupW / 2, cupTop)
@@ -456,7 +456,7 @@ class _TreePainter extends CustomPainter {
 
     // Handle
     final handlePaint = Paint()
-      ..color = AppConstants.accentSky.withValues(alpha: 0.85)
+      ..color = AppConstants.accentTeal.withValues(alpha: 0.85)
       ..style = PaintingStyle.stroke
       ..strokeWidth = w * 0.035;
     canvas.drawArc(

@@ -135,6 +135,7 @@ class _TasksAndRemindersTabState extends State<TasksAndRemindersTab> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -152,6 +153,7 @@ class _TasksAndRemindersTabState extends State<TasksAndRemindersTab> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -313,7 +315,7 @@ class _TasksAndRemindersTabState extends State<TasksAndRemindersTab> {
                     ),
                     const SizedBox(width: 8),
                     SizedBox(
-                      width: 170,
+                      width: 145,
                       child: ProjectFilterDropdown(
                         projects: widget.projects,
                         selectedProjectId: _selectedProjectId,
@@ -381,7 +383,7 @@ class _TasksAndRemindersTabState extends State<TasksAndRemindersTab> {
                           ),
                         )
                       : ListView(
-                          padding: const EdgeInsets.only(bottom: 88),
+                          padding: const EdgeInsets.only(bottom: 96),
                           children: [
                             ...pendingTasks.map((task) {
                               final isCurrentActive = widget.activeTask?.id == task.id;

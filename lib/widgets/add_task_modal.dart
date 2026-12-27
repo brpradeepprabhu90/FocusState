@@ -29,6 +29,7 @@ class _AddTaskModalState extends State<AddTaskModal> {
   late String _selectedProjId;
   late TextEditingController _titleController;
   late TextEditingController _durationController;
+  String? _titleError;
   String _priority = 'Medium';
   DateTime? _dueDate;
   String? _reminderTime;
@@ -99,7 +100,10 @@ class _AddTaskModalState extends State<AddTaskModal> {
 
   void _save() {
     final title = _titleController.text.trim();
-    if (title.isEmpty) return;
+    if (title.isEmpty) {
+      setState(() => _titleError = 'Please enter a task title');
+      return;
+    }
 
     final duration = (int.tryParse(_durationController.text) ?? widget.defaultDurationMinutes)
         .clamp(1, 180);
@@ -135,19 +139,26 @@ class _AddTaskModalState extends State<AddTaskModal> {
   @override
   Widget build(BuildContext context) {
     final isEditing = widget.taskToEdit != null;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final availableHeight = MediaQuery.sizeOf(context).height - bottomInset;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        top: 20,
-        left: 20,
-        right: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return AnimatedPadding(
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: (availableHeight * 0.92).clamp(240.0, double.infinity),
+          ),
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -174,9 +185,13 @@ class _AddTaskModalState extends State<AddTaskModal> {
             TextField(
               controller: _titleController,
               autofocus: !isEditing,
+              onChanged: (_) {
+                if (_titleError != null) setState(() => _titleError = null);
+              },
               decoration: InputDecoration(
                 labelText: 'Task Title',
                 hintText: 'What do you want to focus on?',
+                errorText: _titleError,
                 prefixIcon: const Icon(Icons.edit_note, color: AppConstants.primaryForest),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
@@ -297,7 +312,13 @@ class _AddTaskModalState extends State<AddTaskModal> {
                     onPressed: _pickDueDate,
                   ),
                 ),
-                const SizedBox(width: 10),
+                if (_dueDate != null)
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18, color: Colors.grey),
+                    tooltip: 'Clear Due Date',
+                    onPressed: () => setState(() => _dueDate = null),
+                  ),
+                const SizedBox(width: 6),
                 Expanded(
                   child: OutlinedButton.icon(
                     icon: const Icon(Icons.alarm, size: 16),
@@ -308,6 +329,12 @@ class _AddTaskModalState extends State<AddTaskModal> {
                     onPressed: _pickReminderTime,
                   ),
                 ),
+                if (_reminderTime != null)
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18, color: Colors.grey),
+                    tooltip: 'Clear Reminder',
+                    onPressed: () => setState(() => _reminderTime = null),
+                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -378,6 +405,8 @@ class _AddTaskModalState extends State<AddTaskModal> {
               ),
             ),
           ],
+            ),
+          ),
         ),
       ),
     );

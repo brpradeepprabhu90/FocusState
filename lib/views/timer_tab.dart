@@ -126,6 +126,19 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
       await prefs.setInt('seconds_left', _secondsLeft);
       await prefs.setString('timer_mode', _mode.name);
       await prefs.setInt('total_session_seconds', _totalSessionSeconds);
+      await prefs.setInt('completed_in_cycle', _completedInCycle);
+      if (widget.isTimerRunning && _secondsLeft > 0) {
+        final targetEndMs =
+            DateTime.now().add(Duration(seconds: _secondsLeft)).millisecondsSinceEpoch;
+        await prefs.setInt('target_end_time_ms', targetEndMs);
+      } else {
+        await prefs.remove('target_end_time_ms');
+      }
+      if (_sessionStartedAt != null) {
+        await prefs.setInt('session_started_at_ms', _sessionStartedAt!.millisecondsSinceEpoch);
+      } else {
+        await prefs.remove('session_started_at_ms');
+      }
     } catch (e) {
       debugPrint('Error saving timer state: $e');
     }
@@ -138,6 +151,8 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
       await prefs.remove('seconds_left');
       await prefs.remove('timer_mode');
       await prefs.remove('total_session_seconds');
+      await prefs.remove('target_end_time_ms');
+      await prefs.remove('session_started_at_ms');
     } catch (e) {
       debugPrint('Error clearing timer state: $e');
     }
@@ -149,17 +164,58 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
       final savedMode = prefs.getString('timer_mode');
       final savedTotal = prefs.getInt('total_session_seconds');
       final savedSeconds = prefs.getInt('seconds_left');
+      final wasRunning = prefs.getBool('is_timer_running') ?? false;
+      final targetEndMs = prefs.getInt('target_end_time_ms');
+      final startedAtMs = prefs.getInt('session_started_at_ms');
+      final savedCycle = prefs.getInt('completed_in_cycle');
 
-      if (savedMode != null && savedSeconds != null && savedTotal != null && mounted) {
+      if (!mounted) return;
+      if (savedCycle != null) {
+        _completedInCycle = savedCycle;
+      }
+
+      if (savedMode != null && savedTotal != null && savedTotal > 0) {
         final mode = TimerMode.values.firstWhere(
           (m) => m.name == savedMode,
           orElse: () => TimerMode.focus,
         );
-        if (savedSeconds > 0 && savedSeconds < savedTotal) {
+        final startedAt = startedAtMs != null
+            ? DateTime.fromMillisecondsSinceEpoch(startedAtMs)
+            : null;
+
+        if (wasRunning && targetEndMs != null) {
+          final remaining =
+              DateTime.fromMillisecondsSinceEpoch(targetEndMs).difference(DateTime.now()).inSeconds;
+          if (remaining <= 0) {
+            // Session finished while the app was closed!
+            setState(() {
+              _mode = mode;
+              _totalSessionSeconds = savedTotal;
+              _secondsLeft = 0;
+              _sessionStartedAt = startedAt;
+            });
+            _handleTimerCompleted();
+            return;
+          } else {
+            setState(() {
+              _mode = mode;
+              _totalSessionSeconds = savedTotal;
+              _secondsLeft = remaining;
+              _sessionStartedAt = startedAt;
+            });
+            if (!widget.isTimerRunning) {
+              widget.onResumeTimer();
+            }
+            return;
+          }
+        }
+
+        if (savedSeconds != null && savedSeconds > 0 && savedSeconds < savedTotal) {
           setState(() {
             _mode = mode;
             _totalSessionSeconds = savedTotal;
             _secondsLeft = savedSeconds;
+            _sessionStartedAt = startedAt;
           });
         }
       }
@@ -202,6 +258,10 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
     super.didUpdateWidget(oldWidget);
 
     final taskChanged = widget.activeTask?.id != oldWidget.activeTask?.id;
+    final taskDurationChanged = widget.activeTask != null &&
+        oldWidget.activeTask != null &&
+        widget.activeTask!.id == oldWidget.activeTask!.id &&
+        widget.activeTask!.durationMinutes != oldWidget.activeTask!.durationMinutes;
     final defaultMinsChanged =
         widget.settings.defaultPomodoroMinutes != oldWidget.settings.defaultPomodoroMinutes;
     final shortBreakChanged =
@@ -220,13 +280,16 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
       _customFocusMinutes = widget.settings.defaultPomodoroMinutes;
     }
 
-    if (taskChanged && widget.activeTask != null) {
-      _tickTimer?.cancel();
-      setState(() {
-        _applyModeDuration(TimerMode.focus, resetLeft: true);
-      });
-      _clearTimerState();
-    } else if ((defaultMinsChanged && _mode == TimerMode.focus && !widget.isTimerRunning) ||
+    if (taskChanged) {
+      if (widget.activeTask != null || !widget.isTimerRunning) {
+        _tickTimer?.cancel();
+        setState(() {
+          _applyModeDuration(TimerMode.focus, resetLeft: true);
+        });
+        _clearTimerState();
+      }
+    } else if ((taskDurationChanged && _mode == TimerMode.focus && !widget.isTimerRunning) ||
+        (defaultMinsChanged && _mode == TimerMode.focus && !widget.isTimerRunning && widget.activeTask == null) ||
         (shortBreakChanged && _mode == TimerMode.shortBreak && !widget.isTimerRunning) ||
         (longBreakChanged && _mode == TimerMode.longBreak && !widget.isTimerRunning)) {
       setState(() {
@@ -326,6 +389,7 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
         'secondsLeft': _secondsLeft,
         'seconds': _secondsLeft,
         'sessionDurationSeconds': _totalSessionSeconds,
+        'isBreak': _mode != TimerMode.focus,
         'taskTitle': _mode == TimerMode.focus
             ? (widget.activeTask?.title ?? 'Deep Focus')
             : (_mode == TimerMode.longBreak ? 'Long Break' : 'Short Break'),
@@ -454,6 +518,8 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
     );
 
     if (shouldGiveUp == true && mounted) {
+      // Guard against the timer finishing while the confirmation dialog was open
+      if (_secondsLeft <= 0 || _mode != TimerMode.focus) return;
       final startedAt = _sessionStartedAt ?? DateTime.now().subtract(Duration(seconds: elapsedSeconds));
       final plannedMinutes = _totalSessionSeconds ~/ 60;
       _resetWithoutWither();

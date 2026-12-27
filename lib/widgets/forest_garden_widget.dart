@@ -194,24 +194,27 @@ class ForestGardenWidget extends StatelessWidget {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     padding: const EdgeInsets.all(4),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        GrowingTreeWidget(
-                          species: species,
-                          progress: 1.0,
-                          isWithered: !session.isCompleted,
-                          size: 48,
-                        ),
-                        Text(
-                          '${session.durationMinutes}m',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: session.isCompleted ? Colors.white : Colors.white54,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          GrowingTreeWidget(
+                            species: species,
+                            progress: 1.0,
+                            isWithered: !session.isCompleted,
+                            size: 48,
                           ),
-                        ),
-                      ],
+                          Text(
+                            '${session.durationMinutes}m',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: session.isCompleted ? Colors.white : Colors.white54,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 );

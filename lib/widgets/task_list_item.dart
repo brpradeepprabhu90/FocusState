@@ -184,27 +184,52 @@ class TaskListItem extends StatelessWidget {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (onEditTask != null)
-                      IconButton(
-                        icon: const Icon(Icons.edit_outlined, size: 20),
-                        tooltip: 'Edit Task',
-                        onPressed: () => onEditTask!(task),
-                      ),
-                    if (onDeleteTask != null)
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline, size: 20, color: Colors.grey),
-                        tooltip: 'Delete Task',
-                        onPressed: () => onDeleteTask!(task),
-                      ),
                     if (!task.isCompleted)
                       IconButton(
                         iconSize: 32,
+                        visualDensity: VisualDensity.compact,
                         icon: Icon(
                           isRunning ? Icons.pause_circle_filled : Icons.play_circle_fill,
                           color: isRunning ? AppConstants.warningAmber : AppConstants.primaryForest,
                         ),
                         tooltip: isRunning ? 'Pause Focus' : 'Start Focus',
                         onPressed: () => onToggleTaskTimer(task),
+                      ),
+                    if (onEditTask != null || onDeleteTask != null)
+                      PopupMenuButton<String>(
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.more_vert, size: 20, color: Colors.grey),
+                        onSelected: (value) {
+                          if (value == 'edit') {
+                            onEditTask?.call(task);
+                          } else if (value == 'delete') {
+                            onDeleteTask?.call(task);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          if (onEditTask != null)
+                            const PopupMenuItem(
+                              value: 'edit',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.edit_outlined, size: 18),
+                                  SizedBox(width: 8),
+                                  Text('Edit'),
+                                ],
+                              ),
+                            ),
+                          if (onDeleteTask != null)
+                            const PopupMenuItem(
+                              value: 'delete',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.delete_outline, size: 18, color: AppConstants.errorRed),
+                                  SizedBox(width: 8),
+                                  Text('Delete', style: TextStyle(color: AppConstants.errorRed)),
+                                ],
+                              ),
+                            ),
+                        ],
                       ),
                   ],
                 ),

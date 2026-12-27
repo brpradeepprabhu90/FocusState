@@ -80,7 +80,7 @@ class AppBlockerList extends StatelessWidget {
                 subtitle: Text(app.packageName, style: const TextStyle(fontSize: 10, color: Colors.grey)),
                 secondary: CircleAvatar(
                   backgroundColor: Colors.transparent,
-                  child: Icon(app.icon, color: AppConstants.primaryIndigo),
+                  child: Icon(app.icon, color: AppConstants.primaryForest),
                 ),
                 activeThumbColor: AppConstants.errorRed,
                 onChanged: isTimerRunning

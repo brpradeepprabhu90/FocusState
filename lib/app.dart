@@ -51,8 +51,14 @@ class _FlowStateAppState extends State<FlowStateApp> {
         ),
         colorScheme: const ColorScheme.light(
           primary: AppConstants.primaryForestDark,
-          secondary: AppConstants.primaryIndigo,
+          secondary: AppConstants.accentTeal,
           surface: AppConstants.lightSurface,
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppConstants.primaryForestDark,
+            foregroundColor: Colors.white,
+          ),
         ),
         cardColor: AppConstants.lightSurface,
         useMaterial3: true,
@@ -66,8 +72,14 @@ class _FlowStateAppState extends State<FlowStateApp> {
         ),
         colorScheme: const ColorScheme.dark(
           primary: AppConstants.primaryForest,
-          secondary: AppConstants.accentIndigoSoft,
+          secondary: AppConstants.accentTeal,
           surface: AppConstants.darkSurface,
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppConstants.primaryForestDark,
+            foregroundColor: Colors.white,
+          ),
         ),
         cardColor: AppConstants.darkSurface,
         useMaterial3: true,
@@ -75,6 +87,7 @@ class _FlowStateAppState extends State<FlowStateApp> {
       home: MainHomeScreen(
         currentThemeMode: _themeMode,
         onThemeChanged: _updateThemeMode,
+        onReloadThemeMode: _loadThemeMode,
       ),
     );
   }

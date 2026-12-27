@@ -26,9 +26,7 @@ class AudioService {
 
   Future<void> stopAmbientSound() async {
     try {
-      if (_audioPlayer.state == PlayerState.playing) {
-        await _audioPlayer.stop();
-      }
+      await _audioPlayer.stop();
     } catch (e) {
       debugPrint('Error stopping sound: $e');
     }

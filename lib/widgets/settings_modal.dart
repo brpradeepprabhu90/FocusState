@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +13,7 @@ class SettingsModal extends StatefulWidget {
   final Function(ThemeMode) onThemeChanged;
   final VoidCallback onRequestBackgroundUsage;
   final Function(AppSettings) onSaveSettings;
+  final Future<void> Function()? onDataRestored;
 
   const SettingsModal({
     super.key,
@@ -22,6 +22,7 @@ class SettingsModal extends StatefulWidget {
     required this.onThemeChanged,
     required this.onRequestBackgroundUsage,
     required this.onSaveSettings,
+    this.onDataRestored,
   });
 
   @override
@@ -106,23 +107,24 @@ class _SettingsModalState extends State<SettingsModal> {
       final prefs = await SharedPreferences.getInstance();
       final data = <String, dynamic>{};
       for (final key in prefs.getKeys()) {
-        data[key] = prefs.get(key);
+        if (key.startsWith('flowstate_')) {
+          data[key] = prefs.get(key);
+        }
       }
       final jsonString = jsonEncode(data);
+      final bytes = Uint8List.fromList(utf8.encode(jsonString));
 
-      final outputFile = await FilePicker.saveFile(
+      final outputUri = await FilePicker.saveFile(
         dialogTitle: 'Save Backup File',
         fileName: 'flowstate_backup.json',
+        bytes: bytes,
+        mimeType: 'application/json',
       );
 
-      if (outputFile != null) {
-        final file = File(outputFile);
-        await file.writeAsString(jsonString);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Backup exported successfully!')),
-          );
-        }
+      if (outputUri != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Backup exported successfully!')),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -146,14 +148,22 @@ class _SettingsModalState extends State<SettingsModal> {
         allowedExtensions: ['json'],
       );
 
-      if (result != null && result.files.single.path != null) {
-        final file = File(result.files.single.path!);
-        final jsonString = await file.readAsString();
-        final data = jsonDecode(jsonString) as Map<String, dynamic>;
+      if (result.isNotEmpty) {
+        final bytes = await result.first.readAsBytes();
+        final jsonString = utf8.decode(bytes);
+        final decoded = jsonDecode(jsonString);
+        if (decoded is! Map<String, dynamic>) {
+          throw const FormatException('Backup file must be a JSON object.');
+        }
+        final validEntries = decoded.entries.where((e) => e.key.startsWith('flowstate_')).toList();
+        if (validEntries.isEmpty) {
+          throw const FormatException('No FlowState backup data found in this file.');
+        }
 
         final prefs = await SharedPreferences.getInstance();
-        for (final key in data.keys) {
-          final value = data[key];
+        for (final entry in validEntries) {
+          final key = entry.key;
+          final value = entry.value;
           if (value is String) {
             await prefs.setString(key, value);
           } else if (value is int) {
@@ -163,28 +173,18 @@ class _SettingsModalState extends State<SettingsModal> {
           } else if (value is double) {
             await prefs.setDouble(key, value);
           } else if (value is List) {
-            await prefs.setStringList(key, value.cast<String>());
+            await prefs.setStringList(key, value.map((e) => e.toString()).toList());
           }
         }
 
+        await widget.onDataRestored?.call();
+
         if (mounted) {
-          showDialog(
-            context: context,
-            barrierDismissible: false,
-            builder: (ctx) => AlertDialog(
-              title: const Text('Import Successful'),
-              content: const Text(
-                'Your backup has been restored. Please restart the app for changes to take effect.',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    Navigator.pop(context);
-                  },
-                  child: const Text('OK'),
-                ),
-              ],
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Backup restored successfully!'),
+              backgroundColor: AppConstants.primaryForestDark,
             ),
           );
         }
@@ -200,18 +200,26 @@ class _SettingsModalState extends State<SettingsModal> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        top: 20,
-        left: 20,
-        right: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final availableHeight = MediaQuery.sizeOf(context).height - bottomInset;
+
+    return AnimatedPadding(
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: (availableHeight * 0.92).clamp(240.0, double.infinity),
+          ),
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -322,7 +330,7 @@ class _SettingsModalState extends State<SettingsModal> {
 
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              secondary: const Icon(Icons.coffee_outlined, color: AppConstants.accentSky),
+              secondary: const Icon(Icons.coffee_outlined, color: AppConstants.accentTeal),
               title: const Text('Auto-start Breaks'),
               value: _autoStartBreaks,
               activeThumbColor: AppConstants.primaryForest,
@@ -348,7 +356,7 @@ class _SettingsModalState extends State<SettingsModal> {
               ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              secondary: const Icon(Icons.vibration, color: AppConstants.primaryIndigo),
+              secondary: const Icon(Icons.vibration, color: AppConstants.primaryForest),
               title: const Text('Haptic Feedback'),
               value: _hapticEnabled,
               activeThumbColor: AppConstants.primaryForest,
@@ -434,6 +442,11 @@ class _SettingsModalState extends State<SettingsModal> {
             if (!kIsWeb) ...[
               const Divider(),
               const Text('Backup & Restore', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              const SizedBox(height: 4),
+              const Text(
+                'Android Auto Backup saves your data for reinstalls. Use Export/Import for manual backups.',
+                style: TextStyle(fontSize: 11, color: Colors.grey),
+              ),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -494,6 +507,8 @@ class _SettingsModalState extends State<SettingsModal> {
               ),
             ),
           ],
+            ),
+          ),
         ),
       ),
     );

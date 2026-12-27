@@ -28,13 +28,38 @@ class AppController extends ChangeNotifier {
   bool get isInitialized => _isInitialized;
 
   Future<void> init() async {
-    settings = await _storageService.loadSettings();
-    projects = await _storageService.loadProjects();
-    tasks = await _storageService.loadTasks();
-    sessions = await _storageService.loadSessions();
-    streakData = await _storageService.loadStreakData();
+    try {
+      settings = await _storageService.loadSettings();
+    } catch (e) {
+      debugPrint('Failed to load settings, using defaults: $e');
+      settings = AppSettings();
+    }
+    try {
+      projects = await _storageService.loadProjects();
+    } catch (e) {
+      debugPrint('Failed to load projects: $e');
+      projects = [];
+    }
+    try {
+      tasks = await _storageService.loadTasks();
+    } catch (e) {
+      debugPrint('Failed to load tasks: $e');
+      tasks = [];
+    }
+    try {
+      sessions = await _storageService.loadSessions();
+    } catch (e) {
+      debugPrint('Failed to load sessions: $e');
+      sessions = [];
+    }
+    try {
+      streakData = await _storageService.loadStreakData();
+    } catch (e) {
+      debugPrint('Failed to load streak data: $e');
+      streakData = StreakData();
+    }
 
-    // Seed a helpful starter project on first launch if completely empty
+    // Seed starter projects on first launch if completely empty
     if (projects.isEmpty && tasks.isEmpty) {
       projects = [
         Project(id: 'proj_work', name: 'Deep Work', color: AppConstants.primaryForest),
@@ -44,9 +69,27 @@ class AppController extends ChangeNotifier {
       await _storageService.saveProjects(projects);
     }
 
+    try {
+      final savedActiveId = await _storageService.loadActiveTaskId();
+      if (savedActiveId != null) {
+        activeTask = tasks
+            .where((t) => t.id == savedActiveId && !t.isCompleted)
+            .firstOrNull;
+      }
+    } catch (e) {
+      debugPrint('Failed to restore active task: $e');
+    }
+
     recalculateStreak();
     _isInitialized = true;
     notifyListeners();
+  }
+
+  /// Reloads all data from SharedPreferences (used immediately after importing a backup).
+  Future<void> reloadFromStorage() async {
+    isTimerRunning = false;
+    activeTask = null;
+    await init();
   }
 
   String _formatDateKey(DateTime dt) {
@@ -239,6 +282,7 @@ class AppController extends ChangeNotifier {
 
   void selectTaskForFocus(Task? task) {
     activeTask = task;
+    _storageService.saveActiveTaskId(task?.id);
     notifyListeners();
   }
 
@@ -247,6 +291,7 @@ class AppController extends ChangeNotifier {
       isTimerRunning = false;
     } else {
       activeTask = task;
+      _storageService.saveActiveTaskId(task.id);
       isTimerRunning = true;
       selectedTabIndex = 1; // Jump to Focus Timer
     }
@@ -263,15 +308,85 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setTaskCompleted(Task task, bool completed) {
+  DateTime? _computeNextDueDate(Task task) {
+    final now = DateTime.now();
+    final base = task.dueDate ?? DateTime(now.year, now.month, now.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final anchor = base.isBefore(today) ? today : DateTime(base.year, base.month, base.day);
+
+    switch (task.repeatFrequency) {
+      case 'Daily':
+        return anchor.add(const Duration(days: 1));
+      case 'Weekly':
+        final dayMap = {
+          'Mon': DateTime.monday,
+          'Tue': DateTime.tuesday,
+          'Wed': DateTime.wednesday,
+          'Thu': DateTime.thursday,
+          'Fri': DateTime.friday,
+          'Sat': DateTime.saturday,
+          'Sun': DateTime.sunday,
+        };
+        final selectedWeekdays = (task.repeatDays ?? [])
+            .map((d) => dayMap[d])
+            .whereType<int>()
+            .toSet();
+        if (selectedWeekdays.isEmpty) {
+          return anchor.add(const Duration(days: 7));
+        }
+        for (int offset = 1; offset <= 7; offset++) {
+          final candidate = anchor.add(Duration(days: offset));
+          if (selectedWeekdays.contains(candidate.weekday)) {
+            return candidate;
+          }
+        }
+        return anchor.add(const Duration(days: 7));
+      case 'Monthly':
+        final nextMonth = anchor.month == 12 ? 1 : anchor.month + 1;
+        final nextYear = anchor.month == 12 ? anchor.year + 1 : anchor.year;
+        final daysInNextMonth = DateTime(nextYear, nextMonth + 1, 0).day;
+        final clampedDay = anchor.day > daysInNextMonth ? daysInNextMonth : anchor.day;
+        return DateTime(nextYear, nextMonth, clampedDay);
+      default:
+        return null;
+    }
+  }
+
+  /// Marks a task completed (or unchecks it). If completing a repeating task,
+  /// schedules its next occurrence automatically.
+  bool setTaskCompleted(Task task, bool completed) {
+    final wasCompleted = task.isCompleted;
     task.isCompleted = completed;
     task.completedAt = completed ? DateTime.now() : null;
     if (completed && activeTask?.id == task.id) {
       activeTask = null;
       isTimerRunning = false;
+      _storageService.saveActiveTaskId(null);
     }
+
+    bool spawnedNext = false;
+    if (completed && !wasCompleted && task.repeatFrequency != 'Never') {
+      final nextDue = _computeNextDueDate(task);
+      final nextTask = Task(
+        id: '${DateTime.now().millisecondsSinceEpoch}_rep',
+        projectId: task.projectId,
+        title: task.title,
+        durationMinutes: task.durationMinutes,
+        priority: task.priority,
+        dueDate: nextDue,
+        reminderTime: task.reminderTime,
+        repeatFrequency: task.repeatFrequency,
+        repeatDays: task.repeatDays != null ? List<String>.from(task.repeatDays!) : null,
+        enableNotification: task.enableNotification,
+        estimatedPomodoros: task.estimatedPomodoros,
+      );
+      tasks.add(nextTask);
+      spawnedNext = true;
+    }
+
     saveTasks();
     notifyListeners();
+    return spawnedNext;
   }
 
   void completeActiveTask() {
@@ -303,6 +418,7 @@ class AppController extends ChangeNotifier {
     if (activeTask?.id == taskId) {
       activeTask = null;
       isTimerRunning = false;
+      _storageService.saveActiveTaskId(null);
     }
     saveTasks();
     notifyListeners();

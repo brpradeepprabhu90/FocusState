@@ -15,6 +15,7 @@ class StorageService {
   static const String _themeModeKey = 'flowstate_theme_mode';
   static const String _streakKey = 'flowstate_streak_data';
   static const String _sessionsKey = 'flowstate_sessions';
+  static const String _activeTaskIdKey = 'flowstate_active_task_id';
 
   Future<void> saveTasks(List<Task> tasks) async {
     final prefs = await SharedPreferences.getInstance();
@@ -129,5 +130,19 @@ class StorageService {
       return StreakData.fromJson(jsonMap);
     }
     return StreakData();
+  }
+
+  Future<void> saveActiveTaskId(String? taskId) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (taskId == null || taskId.isEmpty) {
+      await prefs.remove(_activeTaskIdKey);
+    } else {
+      await prefs.setString(_activeTaskIdKey, taskId);
+    }
+  }
+
+  Future<String?> loadActiveTaskId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_activeTaskIdKey);
   }
 }

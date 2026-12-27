@@ -12,11 +12,13 @@ import 'timer_tab.dart';
 class MainHomeScreen extends StatefulWidget {
   final ThemeMode currentThemeMode;
   final Function(ThemeMode) onThemeChanged;
+  final Future<void> Function()? onReloadThemeMode;
 
   const MainHomeScreen({
     super.key,
     required this.currentThemeMode,
     required this.onThemeChanged,
+    this.onReloadThemeMode,
   });
 
   @override
@@ -45,6 +47,7 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -69,6 +72,10 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
           }
         },
         onSaveSettings: _controller.updateSettings,
+        onDataRestored: () async {
+          await _controller.reloadFromStorage();
+          await widget.onReloadThemeMode?.call();
+        },
       ),
     );
   }
@@ -77,6 +84,7 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -116,7 +124,12 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
             defaultPomodoroMinutes: _controller.settings.defaultPomodoroMinutes,
             onToggleTaskTimer: _controller.toggleTaskTimer,
             onSetTaskCompleted: (task, completed) {
-              _controller.setTaskCompleted(task, completed);
+              final spawnedNext = _controller.setTaskCompleted(task, completed);
+              final message = completed
+                  ? (spawnedNext
+                      ? 'Task completed! Next ${task.repeatFrequency.toLowerCase()} occurrence scheduled.'
+                      : 'Task "${task.title}" completed!')
+                  : 'Task "${task.title}" moved back to active.';
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Row(
@@ -126,17 +139,11 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
                         color: Colors.white,
                       ),
                       const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          completed
-                              ? 'Task "${task.title}" completed!'
-                              : 'Task "${task.title}" moved back to active.',
-                        ),
-                      ),
+                      Expanded(child: Text(message)),
                     ],
                   ),
                   backgroundColor:
-                      completed ? AppConstants.primaryForestDark : AppConstants.primaryIndigo,
+                      completed ? AppConstants.primaryForestDark : AppConstants.accentTeal,
                 ),
               );
             },

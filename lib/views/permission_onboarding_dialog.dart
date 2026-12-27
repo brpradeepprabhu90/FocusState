@@ -103,12 +103,12 @@ class _PermissionOnboardingDialogState extends State<PermissionOnboardingDialog>
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppConstants.primaryIndigo.withValues(alpha: 0.2),
+                  color: AppConstants.primaryForest.withValues(alpha: 0.2),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
                   Icons.shield_outlined,
-                  color: AppConstants.primaryIndigo,
+                  color: AppConstants.primaryForest,
                   size: 28,
                 ),
               ),
@@ -189,7 +189,8 @@ class _PermissionOnboardingDialogState extends State<PermissionOnboardingDialog>
 
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: allGranted ? AppConstants.accentEmerald : AppConstants.primaryIndigo,
+              backgroundColor: AppConstants.primaryForestDark,
+              foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
