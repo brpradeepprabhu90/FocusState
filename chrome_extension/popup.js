@@ -1,12 +1,3 @@
-const SPECIES = [
-  { id: 'pine', name: 'Cedar Pine', cost: 0, primary: '#059669', secondary: '#10B981', accent: '#6EE7B7', trunk: '#78350F' },
-  { id: 'oak', name: 'Meadow Oak', cost: 0, primary: '#16A34A', secondary: '#4ADE80', accent: '#BBF7D0', trunk: '#6B4423' },
-  { id: 'sakura', name: 'Sakura', cost: 80, primary: '#EC4899', secondary: '#F472B6', accent: '#FCE7F3', trunk: '#5C3A21' },
-  { id: 'maple', name: 'Autumn Maple', cost: 120, primary: '#EA580C', secondary: '#F59E0B', accent: '#FDE68A', trunk: '#5B3719' },
-  { id: 'bamboo', name: 'Zen Bamboo', cost: 150, primary: '#0D9488', secondary: '#2DD4BF', accent: '#99F6E4', trunk: '#115E59' },
-  { id: 'wisteria', name: 'Violet Wisteria', cost: 220, primary: '#7C3AED', secondary: '#A78BFA', accent: '#EDE9FE', trunk: '#4C3022' },
-];
-
 const RING_CIRCUMFERENCE = 2 * Math.PI * 96;
 
 let state = null;
@@ -56,7 +47,8 @@ function renderTreeSvg(species, progress, isBreak, isWithered = false, size = 96
   }
 
   const g = (p - 0.18) / 0.82;
-  if (species.id === 'pine') {
+  const st = species.style || species.id;
+  if (st === 'pine') {
     const scale = 0.55 + 0.45 * g;
     return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">
       <ellipse cx="50" cy="84" rx="28" ry="6" fill="${species.primary}" opacity="0.32"/>
@@ -70,7 +62,48 @@ function renderTreeSvg(species, progress, isBreak, isWithered = false, size = 96
     </svg>`;
   }
 
-  if (species.id === 'bamboo') {
+  if (st === 'cypress') {
+    const scale = 0.55 + 0.45 * g;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">
+      <ellipse cx="50" cy="84" rx="24" ry="6" fill="${species.primary}" opacity="0.32"/>
+      <g transform="translate(50,84) scale(${scale}) translate(-50,-84)">
+        <rect x="47" y="68" width="6" height="16" rx="2" fill="${species.trunk}"/>
+        <ellipse cx="50" cy="46" rx="13" ry="29" fill="${species.primary}"/>
+        <ellipse cx="53" cy="44" rx="7" ry="22" fill="${species.secondary}" opacity="0.72"/>
+      </g>
+    </svg>`;
+  }
+
+  if (st === 'palm') {
+    const scale = 0.55 + 0.45 * g;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">
+      <ellipse cx="50" cy="84" rx="26" ry="6" fill="${species.primary}" opacity="0.32"/>
+      <g transform="translate(50,84) scale(${scale}) translate(-50,-84)">
+        <path d="M46 84 Q42 58 52 36 L56 37 Q48 58 52 84 Z" fill="${species.trunk}"/>
+        <ellipse cx="36" cy="36" rx="18" ry="5" transform="rotate(-18 36 36)" fill="${species.primary}"/>
+        <ellipse cx="68" cy="38" rx="17" ry="5" transform="rotate(20 68 38)" fill="${species.primary}"/>
+        <ellipse cx="39" cy="28" rx="15" ry="4.5" transform="rotate(-48 39 28)" fill="${species.secondary}"/>
+        <ellipse cx="64" cy="29" rx="15" ry="4.5" transform="rotate(48 64 29)" fill="${species.secondary}"/>
+        <circle cx="52" cy="40" r="3.5" fill="${species.accent}"/>
+      </g>
+    </svg>`;
+  }
+
+  if (st === 'cactus') {
+    const scale = 0.55 + 0.45 * g;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">
+      <ellipse cx="50" cy="84" rx="24" ry="6" fill="${species.primary}" opacity="0.32"/>
+      <g transform="translate(50,84) scale(${scale}) translate(-50,-84)">
+        <rect x="43" y="30" width="14" height="54" rx="7" fill="${species.primary}"/>
+        <path d="M43 56 Q31 56 31 44 L31 36" fill="none" stroke="${species.primary}" stroke-width="8" stroke-linecap="round"/>
+        <path d="M57 60 Q69 60 69 48 L69 42" fill="none" stroke="${species.primary}" stroke-width="8" stroke-linecap="round"/>
+        <rect x="51" y="34" width="3.5" height="44" rx="2" fill="${species.secondary}" opacity="0.6"/>
+        <circle cx="50" cy="28" r="5" fill="${species.accent}"/>
+      </g>
+    </svg>`;
+  }
+
+  if (st === 'bamboo') {
     const scale = 0.5 + 0.5 * g;
     return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">
       <ellipse cx="50" cy="84" rx="28" ry="6" fill="${species.primary}" opacity="0.32"/>
@@ -81,6 +114,22 @@ function renderTreeSvg(species, progress, isBreak, isWithered = false, size = 96
         <ellipse cx="40" cy="24" rx="9" ry="3.5" transform="rotate(-25 40 24)" fill="${species.accent}"/>
         <ellipse cx="60" cy="26" rx="9" ry="3.5" transform="rotate(25 60 26)" fill="${species.accent}"/>
         <ellipse cx="32" cy="44" rx="7" ry="3" transform="rotate(-20 32 44)" fill="${species.accent}"/>
+      </g>
+    </svg>`;
+  }
+
+  if (st === 'wisteria') {
+    const scale = 0.55 + 0.45 * g;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">
+      <ellipse cx="50" cy="84" rx="28" ry="6" fill="${species.primary}" opacity="0.32"/>
+      <g transform="translate(50,84) scale(${scale}) translate(-50,-84)">
+        <path d="M44 84 Q47 56 50 40 Q53 56 56 84 Z" fill="${species.trunk}"/>
+        <ellipse cx="50" cy="34" rx="28" ry="13" fill="${species.primary}"/>
+        <ellipse cx="50" cy="29" rx="21" ry="8" fill="${species.secondary}" opacity="0.75"/>
+        <circle cx="30" cy="48" r="3.5" fill="${species.secondary}"/><circle cx="30" cy="56" r="2.8" fill="${species.accent}"/>
+        <circle cx="40" cy="50" r="3.5" fill="${species.accent}"/><circle cx="40" cy="60" r="2.6" fill="${species.secondary}"/>
+        <circle cx="60" cy="50" r="3.5" fill="${species.secondary}"/><circle cx="60" cy="59" r="2.6" fill="${species.accent}"/>
+        <circle cx="70" cy="48" r="3.5" fill="${species.accent}"/><circle cx="70" cy="55" r="2.6" fill="${species.secondary}"/>
       </g>
     </svg>`;
   }
@@ -217,7 +266,23 @@ function render() {
 
 function renderSpeciesGrid() {
   const unlocked = state.unlockedSpeciesIds || ['pine', 'oak'];
-  el('speciesGrid').innerHTML = SPECIES.map((s) => {
+  const owned = SPECIES.filter((s) => unlocked.includes(s.id));
+  const locked = SPECIES.filter((s) => !unlocked.includes(s.id));
+  const nextLocked = locked.slice(0, MAX_NEXT_LOCKED_SHOWN);
+  const hiddenCount = Math.max(0, locked.length - nextLocked.length);
+  const visible = [...owned, ...nextLocked];
+
+  el('speciesSummary').textContent = `Collected ${owned.length} / ${SPECIES.length} · Next ${MAX_NEXT_LOCKED_SHOWN} shown`;
+
+  const footer = el('speciesFooter');
+  if (hiddenCount > 0) {
+    footer.textContent = `🔒 +${hiddenCount} more trees reveal as you unlock these`;
+    footer.classList.remove('hidden');
+  } else {
+    footer.classList.add('hidden');
+  }
+
+  el('speciesGrid').innerHTML = visible.map((s) => {
     const isOwned = unlocked.includes(s.id);
     const isSelected = state.selectedSpeciesId === s.id;
     return `<div class="species-card ${isSelected ? 'selected' : ''} ${!isOwned ? 'locked' : ''}" data-species="${s.id}">

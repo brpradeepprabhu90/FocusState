@@ -110,21 +110,29 @@ class _TreePainter extends CustomPainter {
     final g = ((progress - 0.18) / 0.82).clamp(0.0, 1.0);
     final curvedG = Curves.easeOutCubic.transform(g);
 
-    switch (species.id) {
+    switch (species.style) {
       case 'pine':
         _drawPine(canvas, cx, groundY, w, h, curvedG);
+        break;
+      case 'cypress':
+        _drawCypress(canvas, cx, groundY, w, h, curvedG);
+        break;
+      case 'palm':
+        _drawPalm(canvas, cx, groundY, w, h, curvedG);
+        break;
+      case 'cactus':
+        _drawCactus(canvas, cx, groundY, w, h, curvedG);
         break;
       case 'bamboo':
         _drawBamboo(canvas, cx, groundY, w, h, curvedG);
         break;
-      case 'sakura':
+      case 'blossom':
         _drawCanopyTree(canvas, cx, groundY, w, h, curvedG, withBlossoms: true);
         break;
       case 'wisteria':
         _drawWisteria(canvas, cx, groundY, w, h, curvedG);
         break;
-      case 'maple':
-      case 'oak':
+      case 'canopy':
       default:
         _drawCanopyTree(canvas, cx, groundY, w, h, curvedG, withBlossoms: false);
         break;
@@ -386,6 +394,126 @@ class _TreePainter extends CustomPainter {
           );
         }
       }
+    }
+  }
+
+  void _drawCypress(Canvas canvas, double cx, double groundY, double w, double h, double g) {
+    final trunkH = h * (0.1 + 0.1 * g);
+    final trunkW = w * 0.055;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(cx - trunkW / 2, groundY - trunkH, trunkW, trunkH),
+        Radius.circular(trunkW * 0.3),
+      ),
+      Paint()..color = species.trunkColor,
+    );
+
+    final bodyH = h * (0.34 + 0.32 * g);
+    final bodyW = w * (0.16 + 0.09 * g);
+    final baseY = groundY - trunkH * 0.7;
+
+    final bodyRect = Rect.fromCenter(
+      center: Offset(cx, baseY - bodyH * 0.5),
+      width: bodyW,
+      height: bodyH,
+    );
+    canvas.drawOval(bodyRect, Paint()..color = species.primaryColor);
+
+    final highlight = Rect.fromCenter(
+      center: Offset(cx + bodyW * 0.12, baseY - bodyH * 0.54),
+      width: bodyW * 0.52,
+      height: bodyH * 0.78,
+    );
+    canvas.drawOval(highlight, Paint()..color = species.secondaryColor.withValues(alpha: 0.75));
+  }
+
+  void _drawPalm(Canvas canvas, double cx, double groundY, double w, double h, double g) {
+    final trunkH = h * (0.28 + 0.28 * g);
+    final trunkPath = Path()
+      ..moveTo(cx - w * 0.04, groundY)
+      ..quadraticBezierTo(cx - w * 0.08, groundY - trunkH * 0.5, cx + w * 0.02, groundY - trunkH)
+      ..lineTo(cx + w * 0.06, groundY - trunkH)
+      ..quadraticBezierTo(cx - w * 0.02, groundY - trunkH * 0.5, cx + w * 0.04, groundY)
+      ..close();
+    canvas.drawPath(trunkPath, Paint()..color = species.trunkColor);
+
+    final crownX = cx + w * 0.04;
+    final crownY = groundY - trunkH;
+    final frondLen = w * (0.18 + 0.16 * g);
+    final angles = [-2.5, -2.0, -1.2, -0.5, 0.2, 0.7];
+    for (int i = 0; i < angles.length; i++) {
+      canvas.save();
+      canvas.translate(crownX, crownY);
+      canvas.rotate(angles[i]);
+      canvas.drawOval(
+        Rect.fromLTWH(0, -w * 0.032, frondLen, w * 0.064),
+        Paint()..color = i.isEven ? species.primaryColor : species.secondaryColor,
+      );
+      canvas.restore();
+    }
+
+    if (g > 0.55) {
+      final nutPaint = Paint()..color = species.accentColor.withValues(alpha: 0.9);
+      canvas.drawCircle(Offset(crownX - w * 0.025, crownY + w * 0.025), w * 0.028, nutPaint);
+      canvas.drawCircle(Offset(crownX + w * 0.025, crownY + w * 0.03), w * 0.025, nutPaint);
+    }
+  }
+
+  void _drawCactus(Canvas canvas, double cx, double groundY, double w, double h, double g) {
+    final stemH = h * (0.28 + 0.34 * g);
+    final stemW = w * (0.11 + 0.04 * g);
+    final mainPaint = Paint()..color = species.primaryColor;
+    final hiPaint = Paint()..color = species.secondaryColor.withValues(alpha: 0.55);
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(cx - stemW / 2, groundY - stemH, stemW, stemH),
+        Radius.circular(stemW / 2),
+      ),
+      mainPaint,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(cx + stemW * 0.05, groundY - stemH + 4, stemW * 0.28, stemH - 8),
+        Radius.circular(stemW * 0.2),
+      ),
+      hiPaint,
+    );
+
+    if (g > 0.35) {
+      final armPaint = Paint()
+        ..color = species.primaryColor
+        ..strokeWidth = stemW * 0.65
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      final armScale = ((g - 0.35) / 0.65).clamp(0.0, 1.0);
+      final leftArm = Path()
+        ..moveTo(cx - stemW * 0.3, groundY - stemH * 0.45)
+        ..quadraticBezierTo(
+          cx - w * 0.19 * armScale,
+          groundY - stemH * 0.45,
+          cx - w * 0.19 * armScale,
+          groundY - stemH * 0.72,
+        );
+      canvas.drawPath(leftArm, armPaint);
+
+      final rightArm = Path()
+        ..moveTo(cx + stemW * 0.3, groundY - stemH * 0.35)
+        ..quadraticBezierTo(
+          cx + w * 0.18 * armScale,
+          groundY - stemH * 0.35,
+          cx + w * 0.18 * armScale,
+          groundY - stemH * 0.6,
+        );
+      canvas.drawPath(rightArm, armPaint);
+    }
+
+    if (g > 0.65) {
+      canvas.drawCircle(
+        Offset(cx, groundY - stemH - w * 0.015),
+        w * 0.045,
+        Paint()..color = species.accentColor,
+      );
     }
   }
 

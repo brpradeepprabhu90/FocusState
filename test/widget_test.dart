@@ -130,4 +130,14 @@ void main() {
     expect(NotificationService.parseReminderTime('12:15 PM'), (hour: 12, minute: 15));
     expect(NotificationService.parseReminderTime('invalid'), isNull);
   });
+
+  test('TreeSpecies catalog has 100 unique species and picker shows only next 10 locked', () {
+    expect(TreeSpecies.all.length, 100);
+    expect(TreeSpecies.all.map((s) => s.id).toSet().length, 100);
+    expect(TreeSpecies.all.map((s) => s.name).toSet().length, 100);
+
+    final result = TreeSpecies.visibleForPicker(['pine', 'oak']);
+    expect(result.visible.length, 12); // 2 owned + 10 next locked
+    expect(result.hiddenLockedCount, 88);
+  });
 }

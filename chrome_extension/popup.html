@@ -113,10 +113,14 @@
     <!-- SPECIES PICKER MODAL -->
     <section id="speciesView" class="panel hidden">
       <div class="panel-header">
-        <h3>Choose Your Tree</h3>
+        <div>
+          <h3>Choose Your Tree</h3>
+          <p id="speciesSummary" class="hint" style="margin-top:2px"></p>
+        </div>
         <button class="icon-btn" id="closeSpeciesBtn">✕</button>
       </div>
       <div id="speciesGrid" class="species-grid"></div>
+      <div id="speciesFooter" class="species-footer hidden"></div>
     </section>
 
     <!-- ACCOUNT & SYNC VIEW -->
@@ -179,6 +183,7 @@
   </div>
 
   <script src="config.js"></script>
+  <script src="species_data.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
