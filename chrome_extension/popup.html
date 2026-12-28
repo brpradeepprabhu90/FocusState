@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlowState</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="brand">
+        <span class="brand-dot">🌲</span>
+        <span class="brand-name">FlowState</span>
+      </div>
+      <div class="header-actions">
+        <div class="coins-pill" id="coinsPill" title="Focus Coins">
+          <span>🪙</span>
+          <span id="coinsCount">0</span>
+        </div>
+        <button class="icon-btn" id="toggleSyncBtn" title="Account & Sync">⚙️</button>
+      </div>
+    </header>
+
+    <!-- TIMER VIEW -->
+    <main id="timerView">
+      <div class="mode-switcher" role="tablist">
+        <button class="mode-btn active" data-mode="focus">Focus</button>
+        <button class="mode-btn" data-mode="shortBreak">Short Break</button>
+        <button class="mode-btn" data-mode="longBreak">Long Break</button>
+      </div>
+
+      <div class="ring-container">
+        <svg class="progress-ring" width="214" height="214" viewBox="0 0 214 214">
+          <circle class="ring-bg" cx="107" cy="107" r="96" />
+          <circle class="ring-fg" id="ringProgress" cx="107" cy="107" r="96" />
+        </svg>
+        <div class="ring-content">
+          <div id="treeContainer" class="tree-box" title="Click to switch tree species"></div>
+          <div id="timeDisplay" class="time-display">25:00</div>
+          <button id="speciesLabel" class="species-label">Cedar Pine ▾</button>
+        </div>
+      </div>
+
+      <div class="cycle-dots" id="cycleDots"></div>
+
+      <div class="presets" id="presetsRow">
+        <button class="preset-chip" data-mins="15">15m</button>
+        <button class="preset-chip active" data-mins="25">25m</button>
+        <button class="preset-chip" data-mins="45">45m</button>
+        <button class="preset-chip" data-mins="60">60m</button>
+      </div>
+
+      <div class="controls">
+        <button id="primaryBtn" class="btn-primary">Plant &amp; Focus</button>
+        <button id="secondaryBtn" class="btn-secondary hidden">Give Up</button>
+      </div>
+
+      <div class="today-bar">
+        <div class="today-stat">
+          <strong id="todayTrees">0</strong>
+          <span>Trees Today</span>
+        </div>
+        <div class="today-stat">
+          <strong id="todayMins">0m</strong>
+          <span>Focus Today</span>
+        </div>
+        <div class="today-stat">
+          <strong id="syncBadge">Local</strong>
+          <span>Sync</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- SPECIES PICKER MODAL -->
+    <section id="speciesView" class="panel hidden">
+      <div class="panel-header">
+        <h3>Choose Your Tree</h3>
+        <button class="icon-btn" id="closeSpeciesBtn">✕</button>
+      </div>
+      <div id="speciesGrid" class="species-grid"></div>
+    </section>
+
+    <!-- ACCOUNT & SYNC VIEW -->
+    <section id="syncView" class="panel hidden">
+      <div class="panel-header">
+        <h3>Account &amp; Sync</h3>
+        <button class="icon-btn" id="closeSyncBtn">✕</button>
+      </div>
+
+      <div class="card">
+        <div class="card-row">
+          <label class="label">Supabase Project</label>
+          <button class="link-btn" id="toggleConfigBtn">Configure</button>
+        </div>
+        <div id="configFields" class="hidden">
+          <input id="supabaseUrlInput" type="url" placeholder="https://xxxx.supabase.co" />
+          <input id="supabaseKeyInput" type="text" placeholder="Supabase Anon Key" />
+          <button id="saveConfigBtn" class="btn-primary full">Save Server Config</button>
+        </div>
+        <p class="hint">
+          OAuth Redirect URL (add in Supabase):<br />
+          <code id="redirectUrlText" class="code-text"></code>
+        </p>
+      </div>
+
+      <div id="authLoggedOut" class="card">
+        <button id="googleSignInBtn" class="btn-outline full">Continue with Google</button>
+        <div class="divider">or email</div>
+        <input id="emailInput" type="email" placeholder="Email" />
+        <input id="passwordInput" type="password" placeholder="Password (6+ chars)" />
+        <div class="row-gap">
+          <button id="emailSubmitBtn" class="btn-primary flex-1">Sign In</button>
+          <button id="toggleAuthModeBtn" class="link-btn">Sign Up</button>
+        </div>
+      </div>
+
+      <div id="authLoggedIn" class="card hidden">
+        <p class="signed-in-text" id="userEmailText"></p>
+        <p class="hint" id="lastSyncedText"></p>
+        <div class="row-gap">
+          <button id="syncNowBtn" class="btn-primary flex-1">Sync Now</button>
+          <button id="signOutBtn" class="btn-outline">Sign Out</button>
+        </div>
+      </div>
+
+      <p id="syncStatus" class="status-msg"></p>
+    </section>
+
+    <!-- GIVE UP CONFIRM -->
+    <div id="giveUpOverlay" class="overlay hidden">
+      <div class="dialog">
+        <h4>Give up this tree?</h4>
+        <p>Your growing tree will wither and be saved as dry in your forest.</p>
+        <div class="row-gap">
+          <button id="keepFocusingBtn" class="btn-primary flex-1">Keep Focusing</button>
+          <button id="confirmGiveUpBtn" class="btn-danger flex-1">Give Up</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

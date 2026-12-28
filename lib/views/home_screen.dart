@@ -76,6 +76,7 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
           await _controller.reloadFromStorage();
           await widget.onReloadThemeMode?.call();
         },
+        onSyncNow: _controller.syncNow,
       ),
     );
   }

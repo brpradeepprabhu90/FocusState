@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_constants.dart';
 import '../models/app_settings.dart';
 import '../services/app_blocker_service.dart';
+import 'cloud_sync_card.dart';
 
 class SettingsModal extends StatefulWidget {
   final AppSettings settings;
@@ -14,6 +15,7 @@ class SettingsModal extends StatefulWidget {
   final VoidCallback onRequestBackgroundUsage;
   final Function(AppSettings) onSaveSettings;
   final Future<void> Function()? onDataRestored;
+  final Future<void> Function()? onSyncNow;
 
   const SettingsModal({
     super.key,
@@ -23,6 +25,7 @@ class SettingsModal extends StatefulWidget {
     required this.onRequestBackgroundUsage,
     required this.onSaveSettings,
     this.onDataRestored,
+    this.onSyncNow,
   });
 
   @override
@@ -439,6 +442,10 @@ class _SettingsModalState extends State<SettingsModal> {
               ),
             ],
 
+            const Divider(),
+            CloudSyncCard(
+              onSyncNow: widget.onSyncNow ?? () async {},
+            ),
             if (!kIsWeb) ...[
               const Divider(),
               const Text('Backup & Restore', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),

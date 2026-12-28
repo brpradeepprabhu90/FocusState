@@ -1,0 +1,630 @@
+const SPECIES = [
+  { id: 'pine', name: 'Cedar Pine', cost: 0, primary: '#059669', secondary: '#10B981', accent: '#6EE7B7', trunk: '#78350F' },
+  { id: 'oak', name: 'Meadow Oak', cost: 0, primary: '#16A34A', secondary: '#4ADE80', accent: '#BBF7D0', trunk: '#6B4423' },
+  { id: 'sakura', name: 'Sakura', cost: 80, primary: '#EC4899', secondary: '#F472B6', accent: '#FCE7F3', trunk: '#5C3A21' },
+  { id: 'maple', name: 'Autumn Maple', cost: 120, primary: '#EA580C', secondary: '#F59E0B', accent: '#FDE68A', trunk: '#5B3719' },
+  { id: 'bamboo', name: 'Zen Bamboo', cost: 150, primary: '#0D9488', secondary: '#2DD4BF', accent: '#99F6E4', trunk: '#115E59' },
+  { id: 'wisteria', name: 'Violet Wisteria', cost: 220, primary: '#7C3AED', secondary: '#A78BFA', accent: '#EDE9FE', trunk: '#4C3022' },
+];
+
+const RING_CIRCUMFERENCE = 2 * Math.PI * 96;
+
+let state = null;
+let authSession = null;
+let supabaseConfig = { url: '', anonKey: '' };
+let isSignUpMode = false;
+let tickInterval = null;
+
+const el = (id) => document.getElementById(id);
+
+function speciesById(id) {
+  return SPECIES.find((s) => s.id === id) || SPECIES[0];
+}
+
+function renderTreeSvg(species, progress, isBreak, isWithered = false, size = 96) {
+  if (isBreak) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">
+      <ellipse cx="50" cy="84" rx="28" ry="6" fill="rgba(20,184,166,0.35)"/>
+      <path d="M34 52 L66 52 L61 78 Q50 83 39 78 Z" fill="#14B8A6"/>
+      <path d="M64 56 A7 8 0 0 1 64 72" fill="none" stroke="#14B8A6" stroke-width="4"/>
+      <path d="M43 44 Q40 36 45 29" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M51 42 Q48 34 53 26" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M59 44 Q56 36 61 29" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>`;
+  }
+
+  if (isWithered) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">
+      <ellipse cx="50" cy="84" rx="28" ry="6" fill="rgba(120,113,108,0.45)"/>
+      <path d="M50 84 Q47 62 52 44" stroke="#78716C" stroke-width="6" stroke-linecap="round" fill="none"/>
+      <line x1="49" y1="60" x2="32" y2="46" stroke="#78716C" stroke-width="3.5" stroke-linecap="round"/>
+      <line x1="51" y1="56" x2="68" y2="44" stroke="#78716C" stroke-width="3.5" stroke-linecap="round"/>
+    </svg>`;
+  }
+
+  const p = Math.max(0, Math.min(1, progress));
+  if (p < 0.18) {
+    const t = p / 0.18;
+    const stemY = 82 - (12 + 12 * t);
+    return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">
+      <ellipse cx="50" cy="84" rx="26" ry="6" fill="${species.primary}" opacity="0.35"/>
+      <ellipse cx="50" cy="82" rx="6" ry="3.5" fill="${species.trunk}"/>
+      <path d="M50 82 Q48 ${(82 + stemY) / 2} 50 ${stemY}" stroke="${species.primary}" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+      <ellipse cx="${44 - t * 3}" cy="${stemY - 2}" rx="${5 + 4 * t}" ry="${3 + 2 * t}" transform="rotate(-25 ${44 - t * 3} ${stemY - 2})" fill="${species.secondary}"/>
+      <ellipse cx="${56 + t * 3}" cy="${stemY - 2}" rx="${5 + 4 * t}" ry="${3 + 2 * t}" transform="rotate(25 ${56 + t * 3} ${stemY - 2})" fill="${species.secondary}"/>
+    </svg>`;
+  }
+
+  const g = (p - 0.18) / 0.82;
+  if (species.id === 'pine') {
+    const scale = 0.55 + 0.45 * g;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">
+      <ellipse cx="50" cy="84" rx="28" ry="6" fill="${species.primary}" opacity="0.32"/>
+      <g transform="translate(50,84) scale(${scale}) translate(-50,-84)">
+        <rect x="45.5" y="62" width="9" height="22" rx="3" fill="${species.trunk}"/>
+        <polygon points="50,36 26,68 74,68" fill="${species.primary}"/>
+        <polygon points="50,24 30,54 70,54" fill="${species.secondary}"/>
+        <polygon points="50,14 35,40 65,40" fill="${species.primary}"/>
+        <polygon points="50,14 50,40 65,40" fill="${species.accent}" opacity="0.35"/>
+      </g>
+    </svg>`;
+  }
+
+  if (species.id === 'bamboo') {
+    const scale = 0.5 + 0.5 * g;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">
+      <ellipse cx="50" cy="84" rx="28" ry="6" fill="${species.primary}" opacity="0.32"/>
+      <g transform="translate(50,84) scale(${scale}) translate(-50,-84)">
+        <rect x="37" y="42" width="6" height="42" rx="2" fill="${species.primary}"/>
+        <rect x="47" y="24" width="6.5" height="60" rx="2" fill="${species.secondary}"/>
+        <rect x="57" y="46" width="6" height="38" rx="2" fill="${species.primary}"/>
+        <ellipse cx="40" cy="24" rx="9" ry="3.5" transform="rotate(-25 40 24)" fill="${species.accent}"/>
+        <ellipse cx="60" cy="26" rx="9" ry="3.5" transform="rotate(25 60 26)" fill="${species.accent}"/>
+        <ellipse cx="32" cy="44" rx="7" ry="3" transform="rotate(-20 32 44)" fill="${species.accent}"/>
+      </g>
+    </svg>`;
+  }
+
+  const scale = 0.55 + 0.45 * g;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">
+    <ellipse cx="50" cy="84" rx="28" ry="6" fill="${species.primary}" opacity="0.32"/>
+    <g transform="translate(50,84) scale(${scale}) translate(-50,-84)">
+      <path d="M44 84 L46.5 48 L53.5 48 L56 84 Z" fill="${species.trunk}"/>
+      <circle cx="35" cy="47" r="15" fill="${species.primary}"/>
+      <circle cx="65" cy="47" r="15" fill="${species.primary}"/>
+      <circle cx="50" cy="36" r="19" fill="${species.primary}"/>
+      <circle cx="43" cy="34" r="12" fill="${species.secondary}"/>
+      <circle cx="59" cy="39" r="9" fill="${species.secondary}"/>
+      <circle cx="42" cy="30" r="2.5" fill="${species.accent}" opacity="0.85"/>
+      <circle cx="58" cy="33" r="2.5" fill="${species.accent}" opacity="0.85"/>
+      <circle cx="50" cy="24" r="2.5" fill="${species.accent}" opacity="0.85"/>
+    </g>
+  </svg>`;
+}
+
+function formatMMSS(sec) {
+  const s = Math.max(0, Math.round(sec));
+  const m = String(Math.floor(s / 60)).padStart(2, '0');
+  const r = String(s % 60).padStart(2, '0');
+  return `${m}:${r}`;
+}
+
+function currentSecondsLeft() {
+  if (!state) return 25 * 60;
+  if (state.isRunning && state.targetEndTime) {
+    return Math.max(0, Math.round((state.targetEndTime - Date.now()) / 1000));
+  }
+  return state.secondsLeft ?? state.totalSeconds;
+}
+
+function render() {
+  if (!state) return;
+  const isBreak = state.mode !== 'focus';
+  const species = speciesById(state.selectedSpeciesId);
+  const left = currentSecondsLeft();
+  const elapsedFraction = state.totalSeconds > 0
+    ? Math.min(1, Math.max(0, 1 - left / state.totalSeconds))
+    : 0;
+
+  el('coinsCount').textContent = state.focusCoins || 0;
+  el('timeDisplay').textContent = formatMMSS(left);
+
+  // Mode buttons
+  document.querySelectorAll('.mode-btn').forEach((btn) => {
+    btn.classList.remove('active', 'break-active');
+    if (btn.dataset.mode === state.mode) {
+      btn.classList.add(isBreak ? 'break-active' : 'active');
+    }
+    btn.disabled = state.isRunning;
+  });
+
+  // Ring & tree
+  const ring = el('ringProgress');
+  ring.style.strokeDasharray = `${RING_CIRCUMFERENCE}`;
+  ring.style.strokeDashoffset = `${RING_CIRCUMFERENCE * elapsedFraction}`;
+  ring.style.stroke = isBreak ? '#14B8A6' : species.primary;
+
+  const visualProgress = state.isRunning || left < state.totalSeconds ? elapsedFraction : 0.92;
+  el('treeContainer').innerHTML = renderTreeSvg(species, visualProgress, isBreak, false, 96);
+  el('speciesLabel').textContent = isBreak ? 'Take a breath' : `${species.name} ▾`;
+  el('speciesLabel').disabled = isBreak || state.isRunning;
+
+  // Cycle dots
+  const totalDots = state.sessionsBeforeLongBreak || 4;
+  const filledDots = (state.completedInCycle || 0) % totalDots;
+  el('cycleDots').innerHTML = Array.from({ length: totalDots }, (_, i) =>
+    `<span class="dot ${i < filledDots ? 'filled' : ''}"></span>`
+  ).join('');
+
+  // Presets
+  el('presetsRow').classList.toggle('hidden', isBreak || state.isRunning);
+  document.querySelectorAll('.preset-chip').forEach((chip) => {
+    chip.classList.toggle('active', Number(chip.dataset.mins) * 60 === state.totalSeconds);
+  });
+
+  // Primary & Secondary buttons
+  const primary = el('primaryBtn');
+  const secondary = el('secondaryBtn');
+  primary.classList.remove('pause', 'break');
+  if (state.isRunning) {
+    primary.textContent = 'Pause';
+    primary.classList.add('pause');
+  } else {
+    primary.textContent = left < state.totalSeconds
+      ? 'Resume'
+      : (isBreak ? 'Start Break' : 'Plant & Focus');
+    if (isBreak) primary.classList.add('break');
+  }
+
+  const showSecondary = state.isRunning || left < state.totalSeconds;
+  secondary.classList.toggle('hidden', !showSecondary);
+  secondary.classList.toggle('skip', isBreak);
+  secondary.textContent = isBreak ? 'Skip' : 'Give Up';
+
+  // Today stats
+  const now = new Date();
+  const todayHealthy = (state.sessions || []).filter((s) => {
+    if (!s.isCompleted) return false;
+    const d = new Date(s.completedAt);
+    return d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+  });
+  const todayMins = todayHealthy.reduce((acc, s) => acc + (s.durationMinutes || 0), 0);
+  el('todayTrees').textContent = todayHealthy.length;
+  el('todayMins').textContent = `${todayMins}m`;
+  el('syncBadge').textContent = authSession?.user ? 'Synced' : 'Local';
+}
+
+function renderSpeciesGrid() {
+  const unlocked = state.unlockedSpeciesIds || ['pine', 'oak'];
+  el('speciesGrid').innerHTML = SPECIES.map((s) => {
+    const isOwned = unlocked.includes(s.id);
+    const isSelected = state.selectedSpeciesId === s.id;
+    return `<div class="species-card ${isSelected ? 'selected' : ''} ${!isOwned ? 'locked' : ''}" data-species="${s.id}">
+      ${renderTreeSvg(s, 1, false, false, 54)}
+      <div class="name">${s.name}</div>
+      <div class="meta ${!isOwned ? 'cost' : ''}">${isSelected ? 'Selected' : (isOwned ? 'Owned' : `🪙 ${s.cost}`)}</div>
+    </div>`;
+  }).join('');
+
+  el('speciesGrid').querySelectorAll('.species-card').forEach((card) => {
+    card.addEventListener('click', async () => {
+      const s = speciesById(card.dataset.species);
+      if (unlocked.includes(s.id)) {
+        state.selectedSpeciesId = s.id;
+        await saveTimerState();
+        closePanels();
+        render();
+      } else if ((state.focusCoins || 0) >= s.cost) {
+        state.focusCoins -= s.cost;
+        state.unlockedSpeciesIds = [...unlocked, s.id];
+        state.selectedSpeciesId = s.id;
+        await saveTimerState();
+        if (authSession?.user) await syncAllWithSupabase();
+        closePanels();
+        render();
+      } else {
+        alert(`Need ${s.cost - (state.focusCoins || 0)} more coins to unlock ${s.name}.`);
+      }
+    });
+  });
+}
+
+function renderSyncView() {
+  el('supabaseUrlInput').value = supabaseConfig.url || '';
+  el('supabaseKeyInput').value = supabaseConfig.anonKey || '';
+  el('configFields').classList.toggle('hidden', Boolean(supabaseConfig.url && supabaseConfig.anonKey));
+  el('redirectUrlText').textContent = chrome.identity.getRedirectURL();
+
+  const signedIn = Boolean(authSession?.user);
+  el('authLoggedOut').classList.toggle('hidden', signedIn);
+  el('authLoggedIn').classList.toggle('hidden', !signedIn);
+  if (signedIn) {
+    el('userEmailText').textContent = authSession.user.email || authSession.user.id;
+    el('lastSyncedText').textContent = state.lastSyncedAt
+      ? `Last synced: ${new Date(state.lastSyncedAt).toLocaleTimeString()}`
+      : 'Not synced yet';
+  }
+}
+
+function setStatus(msg, isError = false) {
+  const s = el('syncStatus');
+  s.textContent = msg || '';
+  s.classList.toggle('error', isError);
+}
+
+function closePanels() {
+  el('timerView').classList.remove('hidden');
+  el('speciesView').classList.add('hidden');
+  el('syncView').classList.add('hidden');
+}
+
+async function saveTimerState() {
+  await chrome.storage.local.set({ timerState: state });
+}
+
+async function loadAll() {
+  const res = await chrome.storage.local.get(['timerState', 'authSession', 'supabaseConfig']);
+  state = res.timerState;
+  authSession = res.authSession || null;
+  supabaseConfig = {
+    url: res.supabaseConfig?.url || FLOWSTATE_DEFAULT_CONFIG.supabaseUrl || '',
+    anonKey: res.supabaseConfig?.anonKey || FLOWSTATE_DEFAULT_CONFIG.supabaseAnonKey || '',
+  };
+
+  if (!state) {
+    const check = await chrome.runtime.sendMessage({ type: 'CHECK_COMPLETE' });
+    state = check.timerState;
+  } else if (state.isRunning) {
+    const check = await chrome.runtime.sendMessage({ type: 'CHECK_COMPLETE' });
+    state = check.timerState;
+  }
+}
+
+async function supabaseReq(path, options = {}, useAuth = true) {
+  if (!supabaseConfig.url || !supabaseConfig.anonKey) {
+    throw new Error('Configure Supabase URL and Anon Key first.');
+  }
+  const headers = {
+    apikey: supabaseConfig.anonKey,
+    'Content-Type': 'application/json',
+    ...(useAuth && authSession?.access_token
+      ? { Authorization: `Bearer ${authSession.access_token}` }
+      : {}),
+    ...(options.headers || {}),
+  };
+  const resp = await fetch(`${supabaseConfig.url.replace(/\/$/, '')}${path}`, {
+    ...options,
+    headers,
+  });
+  const text = await resp.text();
+  if (!resp.ok) {
+    let msg = text;
+    try {
+      const parsed = JSON.parse(text);
+      msg = parsed.msg || parsed.error_description || parsed.message || text;
+    } catch (_) {}
+    throw new Error(msg);
+  }
+  return text ? JSON.parse(text) : null;
+}
+
+async function syncAllWithSupabase() {
+  if (!authSession?.user?.id) return;
+  setStatus('Syncing...');
+  try {
+    const userId = authSession.user.id;
+    const nowIso = new Date().toISOString();
+
+    const [profiles, remoteSessions] = await Promise.all([
+      supabaseReq(`/rest/v1/profiles?user_id=eq.${userId}&select=*`),
+      supabaseReq(`/rest/v1/focus_sessions?user_id=eq.${userId}&select=*`),
+    ]);
+
+    const remoteProfile = profiles?.[0] || null;
+    const sessionMap = new Map();
+    for (const s of state.sessions || []) sessionMap.set(s.id, s);
+    for (const r of remoteSessions || []) {
+      sessionMap.set(r.id, {
+        id: r.id,
+        taskId: r.task_id,
+        taskTitle: r.task_title || 'Deep Focus',
+        projectId: r.project_id,
+        durationMinutes: r.duration_minutes || 25,
+        startedAt: r.started_at,
+        completedAt: r.completed_at,
+        treeSpeciesId: r.tree_species_id || 'pine',
+        isCompleted: r.is_completed !== false,
+        coinsEarned: r.coins_earned || 0,
+      });
+    }
+    const mergedSessions = Array.from(sessionMap.values()).sort(
+      (a, b) => new Date(a.completedAt) - new Date(b.completedAt)
+    );
+
+    const mergedUnlocked = Array.from(
+      new Set([...(state.unlockedSpeciesIds || ['pine', 'oak']), ...(remoteProfile?.unlocked_species_ids || [])])
+    );
+    const mergedCoins = Math.max(state.focusCoins || 0, remoteProfile?.focus_coins || 0);
+
+    state = {
+      ...state,
+      sessions: mergedSessions,
+      unlockedSpeciesIds: mergedUnlocked,
+      focusCoins: mergedCoins,
+      focusMinutes: remoteProfile?.default_pomodoro_minutes || state.focusMinutes,
+      shortBreakMinutes: remoteProfile?.short_break_minutes || state.shortBreakMinutes,
+      longBreakMinutes: remoteProfile?.long_break_minutes || state.longBreakMinutes,
+      sessionsBeforeLongBreak: remoteProfile?.sessions_before_long_break || state.sessionsBeforeLongBreak,
+      dailyGoalPomodoros: remoteProfile?.daily_goal_pomodoros || state.dailyGoalPomodoros,
+      selectedSpeciesId: remoteProfile?.selected_tree_species_id || state.selectedSpeciesId,
+      lastSyncedAt: nowIso,
+    };
+
+    await saveTimerState();
+
+    await supabaseReq('/rest/v1/profiles', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates' },
+      body: JSON.stringify({
+        user_id: userId,
+        default_pomodoro_minutes: state.focusMinutes,
+        short_break_minutes: state.shortBreakMinutes,
+        long_break_minutes: state.longBreakMinutes,
+        sessions_before_long_break: state.sessionsBeforeLongBreak,
+        daily_goal_pomodoros: state.dailyGoalPomodoros,
+        selected_tree_species_id: state.selectedSpeciesId,
+        unlocked_species_ids: state.unlockedSpeciesIds,
+        focus_coins: state.focusCoins,
+        updated_at: nowIso,
+      }),
+    });
+
+    if (mergedSessions.length > 0) {
+      await supabaseReq('/rest/v1/focus_sessions', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates' },
+        body: JSON.stringify(
+          mergedSessions.map((s) => ({
+            user_id: userId,
+            id: s.id,
+            task_id: s.taskId || null,
+            task_title: s.taskTitle || 'Deep Focus',
+            project_id: s.projectId || null,
+            duration_minutes: s.durationMinutes,
+            started_at: s.startedAt,
+            completed_at: s.completedAt,
+            tree_species_id: s.treeSpeciesId,
+            is_completed: s.isCompleted,
+            coins_earned: s.coinsEarned,
+            source: 'chrome_extension',
+            updated_at: nowIso,
+          }))
+        ),
+      });
+    }
+
+    setStatus('Synced successfully!');
+    render();
+    renderSyncView();
+  } catch (err) {
+    setStatus(`Sync error: ${err.message}`, true);
+  }
+}
+
+async function handleGoogleSignIn() {
+  if (!supabaseConfig.url || !supabaseConfig.anonKey) {
+    setStatus('Save your Supabase URL and Anon Key first.', true);
+    return;
+  }
+  setStatus('Opening Google Sign-In...');
+  try {
+    const redirectUrl = chrome.identity.getRedirectURL();
+    const authUrl = `${supabaseConfig.url.replace(/\/$/, '')}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectUrl)}`;
+    const responseUrl = await chrome.identity.launchWebAuthFlow({
+      url: authUrl,
+      interactive: true,
+    });
+    const hash = responseUrl.split('#')[1] || '';
+    const params = new URLSearchParams(hash);
+    const accessToken = params.get('access_token');
+    const refreshToken = params.get('refresh_token');
+    if (!accessToken) throw new Error('No access token returned.');
+
+    const user = await supabaseReq('/auth/v1/user', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }, false);
+
+    authSession = { access_token: accessToken, refresh_token: refreshToken, user };
+    await chrome.storage.local.set({ authSession });
+    renderSyncView();
+    await syncAllWithSupabase();
+  } catch (err) {
+    setStatus(`Google sign-in failed: ${err.message}`, true);
+  }
+}
+
+async function handleEmailAuth() {
+  const email = el('emailInput').value.trim();
+  const password = el('passwordInput').value;
+  if (!email || password.length < 6) {
+    setStatus('Enter a valid email and password (6+ chars).', true);
+    return;
+  }
+  setStatus(isSignUpMode ? 'Creating account...' : 'Signing in...');
+  try {
+    const endpoint = isSignUpMode ? '/auth/v1/signup' : '/auth/v1/token?grant_type=password';
+    const data = await supabaseReq(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }, false);
+
+    if (!data?.access_token) {
+      setStatus('Account created! Check your email to confirm.');
+      return;
+    }
+    authSession = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      user: data.user,
+    };
+    await chrome.storage.local.set({ authSession });
+    renderSyncView();
+    await syncAllWithSupabase();
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+function wireEvents() {
+  // Mode buttons
+  document.querySelectorAll('.mode-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (state.isRunning) return;
+      state.mode = btn.dataset.mode;
+      const mins = state.mode === 'focus'
+        ? state.focusMinutes
+        : (state.mode === 'shortBreak' ? state.shortBreakMinutes : state.longBreakMinutes);
+      state.totalSeconds = mins * 60;
+      state.secondsLeft = state.totalSeconds;
+      await saveTimerState();
+      render();
+    });
+  });
+
+  // Preset chips
+  document.querySelectorAll('.preset-chip').forEach((chip) => {
+    chip.addEventListener('click', async () => {
+      if (state.isRunning || state.mode !== 'focus') return;
+      const mins = Number(chip.dataset.mins);
+      state.focusMinutes = mins;
+      state.totalSeconds = mins * 60;
+      state.secondsLeft = state.totalSeconds;
+      await saveTimerState();
+      render();
+    });
+  });
+
+  // Primary Play/Pause button
+  el('primaryBtn').addEventListener('click', async () => {
+    const type = state.isRunning ? 'PAUSE_TIMER' : 'START_TIMER';
+    const res = await chrome.runtime.sendMessage({ type, secondsLeft: currentSecondsLeft() });
+    state = res.timerState;
+    render();
+  });
+
+  // Secondary Give Up / Skip button
+  el('secondaryBtn').addEventListener('click', async () => {
+    if (state.mode !== 'focus') {
+      const res = await chrome.runtime.sendMessage({ type: 'STOP_OR_WITHER', wither: false });
+      state = res.timerState;
+      state.mode = 'focus';
+      state.totalSeconds = state.focusMinutes * 60;
+      state.secondsLeft = state.totalSeconds;
+      await saveTimerState();
+      render();
+      return;
+    }
+    const elapsed = state.totalSeconds - currentSecondsLeft();
+    if (elapsed < 10) {
+      const res = await chrome.runtime.sendMessage({ type: 'STOP_OR_WITHER', wither: false });
+      state = res.timerState;
+      render();
+    } else {
+      el('giveUpOverlay').classList.remove('hidden');
+    }
+  });
+
+  el('keepFocusingBtn').addEventListener('click', () => {
+    el('giveUpOverlay').classList.add('hidden');
+  });
+
+  el('confirmGiveUpBtn').addEventListener('click', async () => {
+    el('giveUpOverlay').classList.add('hidden');
+    const res = await chrome.runtime.sendMessage({
+      type: 'STOP_OR_WITHER',
+      wither: true,
+      secondsLeft: currentSecondsLeft(),
+    });
+    state = res.timerState;
+    render();
+  });
+
+  // Species picker
+  const openSpecies = () => {
+    if (state.mode !== 'focus' || state.isRunning) return;
+    el('timerView').classList.add('hidden');
+    el('syncView').classList.add('hidden');
+    el('speciesView').classList.remove('hidden');
+    renderSpeciesGrid();
+  };
+  el('treeContainer').addEventListener('click', openSpecies);
+  el('speciesLabel').addEventListener('click', openSpecies);
+  el('closeSpeciesBtn').addEventListener('click', closePanels);
+
+  // Sync panel
+  el('toggleSyncBtn').addEventListener('click', () => {
+    const opening = el('syncView').classList.contains('hidden');
+    el('timerView').classList.toggle('hidden', opening);
+    el('speciesView').classList.add('hidden');
+    el('syncView').classList.toggle('hidden', !opening);
+    if (opening) renderSyncView();
+  });
+  el('closeSyncBtn').addEventListener('click', closePanels);
+
+  el('toggleConfigBtn').addEventListener('click', () => {
+    el('configFields').classList.toggle('hidden');
+  });
+
+  el('saveConfigBtn').addEventListener('click', async () => {
+    const url = el('supabaseUrlInput').value.trim().replace(/\/$/, '');
+    const anonKey = el('supabaseKeyInput').value.trim();
+    if (!url || !anonKey) {
+      setStatus('Enter both Supabase URL and Anon Key.', true);
+      return;
+    }
+    supabaseConfig = { url, anonKey };
+    await chrome.storage.local.set({ supabaseConfig });
+    el('configFields').classList.add('hidden');
+    setStatus('Supabase config saved!');
+  });
+
+  el('toggleAuthModeBtn').addEventListener('click', () => {
+    isSignUpMode = !isSignUpMode;
+    el('emailSubmitBtn').textContent = isSignUpMode ? 'Sign Up' : 'Sign In';
+    el('toggleAuthModeBtn').textContent = isSignUpMode ? 'Sign In' : 'Sign Up';
+  });
+
+  el('googleSignInBtn').addEventListener('click', handleGoogleSignIn);
+  el('emailSubmitBtn').addEventListener('click', handleEmailAuth);
+  el('syncNowBtn').addEventListener('click', syncAllWithSupabase);
+  el('signOutBtn').addEventListener('click', async () => {
+    authSession = null;
+    await chrome.storage.local.remove('authSession');
+    setStatus('Signed out.');
+    renderSyncView();
+    render();
+  });
+}
+
+(async function init() {
+  await loadAll();
+  wireEvents();
+  render();
+
+  tickInterval = setInterval(async () => {
+    if (state?.isRunning) {
+      const left = currentSecondsLeft();
+      if (left <= 0) {
+        const res = await chrome.runtime.sendMessage({ type: 'CHECK_COMPLETE' });
+        state = res.timerState;
+      }
+      render();
+    }
+  }, 500);
+
+  if (authSession?.user) {
+    syncAllWithSupabase();
+  }
+})();

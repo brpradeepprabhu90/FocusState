@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import '../models/streak_data.dart';
 import '../models/task.dart';
 import '../models/tree_species.dart';
 import '../services/storage_service.dart';
+import '../services/sync_service.dart';
 
 class AppController extends ChangeNotifier {
   static const _channel = MethodChannel(AppConstants.blockerMethodChannel);
@@ -26,6 +28,8 @@ class AppController extends ChangeNotifier {
 
   bool _isInitialized = false;
   bool get isInitialized => _isInitialized;
+  Timer? _syncDebounce;
+  bool _isApplyingRemote = false;
 
   Future<void> init() async {
     try {
@@ -83,6 +87,64 @@ class AppController extends ChangeNotifier {
     recalculateStreak();
     _isInitialized = true;
     notifyListeners();
+
+    // Initialize Supabase sync non-blockingly in background
+    SyncService.instance.attachRemoteChangeListener(_scheduleRemotePull);
+    unawaited(
+      SyncService.instance.initialize().then((ready) {
+        if (ready && SyncService.instance.isSignedIn) {
+          syncNow();
+        }
+      }),
+    );
+  }
+
+  void _scheduleRemotePull() {
+    if (_isApplyingRemote) return;
+    _syncDebounce?.cancel();
+    _syncDebounce = Timer(const Duration(milliseconds: 600), () {
+      syncNow();
+    });
+  }
+
+  void _schedulePushSync() {
+    if (!SyncService.instance.isSignedIn || _isApplyingRemote) return;
+    _syncDebounce?.cancel();
+    _syncDebounce = Timer(const Duration(milliseconds: 900), () {
+      syncNow();
+    });
+  }
+
+  Future<void> syncNow() async {
+    if (!SyncService.instance.isSignedIn) return;
+    final merged = await SyncService.instance.syncAll(
+      SyncSnapshot(
+        settings: settings,
+        projects: projects,
+        tasks: tasks,
+        sessions: sessions,
+        streakData: streakData,
+      ),
+    );
+    if (merged != null) {
+      _isApplyingRemote = true;
+      try {
+        settings = merged.settings;
+        projects = merged.projects;
+        tasks = merged.tasks;
+        sessions = merged.sessions;
+        streakData = merged.streakData;
+
+        await _storageService.saveSettings(settings);
+        await _storageService.saveProjects(projects);
+        await _storageService.saveTasks(tasks);
+        await _storageService.saveSessions(sessions);
+        recalculateStreak();
+        notifyListeners();
+      } finally {
+        _isApplyingRemote = false;
+      }
+    }
   }
 
   /// Reloads all data from SharedPreferences (used immediately after importing a backup).
@@ -193,6 +255,7 @@ class AppController extends ChangeNotifier {
     _storageService.saveSessions(sessions);
     _storageService.saveSettings(settings);
     recalculateStreak();
+    _schedulePushSync();
     notifyListeners();
     return session;
   }
@@ -225,6 +288,7 @@ class AppController extends ChangeNotifier {
     }
 
     _storageService.saveSessions(sessions);
+    _schedulePushSync();
     notifyListeners();
     return session;
   }
@@ -258,14 +322,17 @@ class AppController extends ChangeNotifier {
   Future<void> saveTasks() async {
     await _storageService.saveTasks(tasks);
     recalculateStreak();
+    _schedulePushSync();
   }
 
   Future<void> saveProjects() async {
     await _storageService.saveProjects(projects);
+    _schedulePushSync();
   }
 
   Future<void> saveSettings() async {
     await _storageService.saveSettings(settings);
+    _schedulePushSync();
   }
 
   void setTabIndex(int index) {
@@ -421,6 +488,7 @@ class AppController extends ChangeNotifier {
       _storageService.saveActiveTaskId(null);
     }
     saveTasks();
+    unawaited(SyncService.instance.markTaskDeleted(taskId));
     notifyListeners();
   }
 
@@ -448,6 +516,7 @@ class AppController extends ChangeNotifier {
     }
     saveProjects();
     saveTasks();
+    unawaited(SyncService.instance.markProjectDeleted(projectId));
     notifyListeners();
   }
 

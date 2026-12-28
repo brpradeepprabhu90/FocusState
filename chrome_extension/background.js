@@ -1,0 +1,303 @@
+importScripts('config.js');
+
+const ALARM_NAME = 'flowstate_timer_complete';
+const BADGE_ALARM = 'flowstate_badge_tick';
+
+const DEFAULT_STATE = {
+  mode: 'focus', // 'focus' | 'shortBreak' | 'longBreak'
+  isRunning: false,
+  totalSeconds: 25 * 60,
+  secondsLeft: 25 * 60,
+  targetEndTime: null,
+  startedAt: null,
+  completedInCycle: 0,
+  sessionsBeforeLongBreak: 4,
+  focusMinutes: 25,
+  shortBreakMinutes: 5,
+  longBreakMinutes: 15,
+  dailyGoalPomodoros: 4,
+  selectedSpeciesId: 'pine',
+  unlockedSpeciesIds: ['pine', 'oak'],
+  focusCoins: 0,
+  sessions: [],
+  taskTitle: 'Deep Focus',
+  lastSyncedAt: null,
+};
+
+async function getStored() {
+  const res = await chrome.storage.local.get(['timerState', 'authSession', 'supabaseConfig']);
+  return {
+    timerState: { ...DEFAULT_STATE, ...(res.timerState || {}) },
+    authSession: res.authSession || null,
+    supabaseConfig: {
+      url: res.supabaseConfig?.url || FLOWSTATE_DEFAULT_CONFIG.supabaseUrl || '',
+      anonKey: res.supabaseConfig?.anonKey || FLOWSTATE_DEFAULT_CONFIG.supabaseAnonKey || '',
+    },
+  };
+}
+
+function formatBadge(seconds) {
+  if (seconds <= 0) return '';
+  if (seconds >= 60) return `${Math.ceil(seconds / 60)}m`;
+  return `${seconds}s`;
+}
+
+async function updateBadge(state) {
+  if (!state.isRunning || !state.targetEndTime) {
+    await chrome.action.setBadgeText({ text: '' });
+    return;
+  }
+  const left = Math.max(0, Math.round((state.targetEndTime - Date.now()) / 1000));
+  const color = state.mode === 'focus' ? '#10B981' : '#14B8A6';
+  await chrome.action.setBadgeBackgroundColor({ color });
+  await chrome.action.setBadgeText({ text: formatBadge(left) });
+}
+
+async function supabaseFetch(cfg, session, path, options = {}) {
+  if (!cfg.url || !cfg.anonKey || !session?.access_token) return null;
+  const headers = {
+    apikey: cfg.anonKey,
+    Authorization: `Bearer ${session.access_token}`,
+    'Content-Type': 'application/json',
+    Prefer: 'resolution=merge-duplicates,return=representation',
+    ...(options.headers || {}),
+  };
+  const resp = await fetch(`${cfg.url.replace(/\/$/, '')}${path}`, {
+    ...options,
+    headers,
+  });
+  if (!resp.ok) {
+    const txt = await resp.text();
+    throw new Error(`Supabase ${resp.status}: ${txt}`);
+  }
+  const text = await resp.text();
+  return text ? JSON.parse(text) : null;
+}
+
+async function pushSessionToSupabase(sessionRecord) {
+  const { timerState, authSession, supabaseConfig } = await getStored();
+  if (!authSession?.user?.id || !supabaseConfig.url || !supabaseConfig.anonKey) return;
+
+  try {
+    const userId = authSession.user.id;
+    const nowIso = new Date().toISOString();
+
+    await supabaseFetch(supabaseConfig, authSession, '/rest/v1/focus_sessions', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: userId,
+        id: sessionRecord.id,
+        task_id: sessionRecord.taskId || null,
+        task_title: sessionRecord.taskTitle || 'Deep Focus',
+        project_id: sessionRecord.projectId || null,
+        duration_minutes: sessionRecord.durationMinutes,
+        started_at: sessionRecord.startedAt,
+        completed_at: sessionRecord.completedAt,
+        tree_species_id: sessionRecord.treeSpeciesId,
+        is_completed: sessionRecord.isCompleted,
+        coins_earned: sessionRecord.coinsEarned,
+        source: 'chrome_extension',
+        updated_at: nowIso,
+      }),
+    });
+
+    await supabaseFetch(supabaseConfig, authSession, '/rest/v1/profiles', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: userId,
+        focus_coins: timerState.focusCoins,
+        selected_tree_species_id: timerState.selectedSpeciesId,
+        unlocked_species_ids: timerState.unlockedSpeciesIds,
+        daily_goal_pomodoros: timerState.dailyGoalPomodoros,
+        default_pomodoro_minutes: timerState.focusMinutes,
+        short_break_minutes: timerState.shortBreakMinutes,
+        long_break_minutes: timerState.longBreakMinutes,
+        sessions_before_long_break: timerState.sessionsBeforeLongBreak,
+        updated_at: nowIso,
+      }),
+    });
+
+    await chrome.storage.local.set({
+      timerState: { ...timerState, lastSyncedAt: nowIso },
+    });
+  } catch (err) {
+    console.warn('FlowState background sync failed:', err);
+  }
+}
+
+async function completeCurrentTimer() {
+  const { timerState } = await getStored();
+  if (!timerState.isRunning) return;
+
+  const finishedMode = timerState.mode;
+  const now = new Date();
+  const plannedMinutes = Math.max(1, Math.round(timerState.totalSeconds / 60));
+
+  let nextState = {
+    ...timerState,
+    isRunning: false,
+    targetEndTime: null,
+    startedAt: null,
+  };
+
+  if (finishedMode === 'focus') {
+    const coinsEarned = Math.min(120, Math.max(5, plannedMinutes));
+    const sessionRecord = {
+      id: `sess_${Date.now()}_ext`,
+      taskId: null,
+      taskTitle: timerState.taskTitle || 'Deep Focus',
+      projectId: null,
+      durationMinutes: plannedMinutes,
+      startedAt: timerState.startedAt || new Date(Date.now() - timerState.totalSeconds * 1000).toISOString(),
+      completedAt: now.toISOString(),
+      treeSpeciesId: timerState.selectedSpeciesId || 'pine',
+      isCompleted: true,
+      coinsEarned,
+    };
+
+    const completedInCycle = (timerState.completedInCycle || 0) + 1;
+    const isLongBreak = completedInCycle % (timerState.sessionsBeforeLongBreak || 4) === 0;
+    const nextMode = isLongBreak ? 'longBreak' : 'shortBreak';
+    const nextSeconds = (isLongBreak ? timerState.longBreakMinutes : timerState.shortBreakMinutes) * 60;
+
+    nextState = {
+      ...nextState,
+      mode: nextMode,
+      totalSeconds: nextSeconds,
+      secondsLeft: nextSeconds,
+      completedInCycle,
+      focusCoins: (timerState.focusCoins || 0) + coinsEarned,
+      sessions: [...(timerState.sessions || []), sessionRecord],
+    };
+
+    await chrome.storage.local.set({ timerState: nextState });
+    await pushSessionToSupabase(sessionRecord);
+
+    chrome.notifications.create({
+      type: 'basic',
+      iconUrl: 'icons/icon128.png',
+      title: 'Focus Tree Grown!',
+      message: `You focused for ${plannedMinutes}m and earned +${coinsEarned} coins. Time for a break!`,
+      priority: 2,
+    });
+  } else {
+    const nextSeconds = (timerState.focusMinutes || 25) * 60;
+    nextState = {
+      ...nextState,
+      mode: 'focus',
+      totalSeconds: nextSeconds,
+      secondsLeft: nextSeconds,
+    };
+    await chrome.storage.local.set({ timerState: nextState });
+
+    chrome.notifications.create({
+      type: 'basic',
+      iconUrl: 'icons/icon128.png',
+      title: 'Break Complete!',
+      message: 'Ready to plant your next focus tree?',
+      priority: 2,
+    });
+  }
+
+  await chrome.alarms.clear(ALARM_NAME);
+  await chrome.alarms.clear(BADGE_ALARM);
+  await updateBadge(nextState);
+}
+
+chrome.runtime.onInstalled.addListener(async () => {
+  const { timerState } = await getStored();
+  await chrome.storage.local.set({ timerState });
+});
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === ALARM_NAME) {
+    await completeCurrentTimer();
+  } else if (alarm.name === BADGE_ALARM) {
+    const { timerState } = await getStored();
+    if (timerState.isRunning && timerState.targetEndTime && Date.now() >= timerState.targetEndTime) {
+      await completeCurrentTimer();
+    } else {
+      await updateBadge(timerState);
+    }
+  }
+});
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  (async () => {
+    if (msg.type === 'START_TIMER') {
+      const { timerState } = await getStored();
+      const seconds = Math.max(1, msg.secondsLeft ?? timerState.secondsLeft);
+      const targetEndTime = Date.now() + seconds * 1000;
+      const updated = {
+        ...timerState,
+        isRunning: true,
+        targetEndTime,
+        secondsLeft: seconds,
+        startedAt: timerState.startedAt || new Date().toISOString(),
+      };
+      await chrome.storage.local.set({ timerState: updated });
+      await chrome.alarms.create(ALARM_NAME, { when: targetEndTime });
+      await chrome.alarms.create(BADGE_ALARM, { periodInMinutes: 0.5 });
+      await updateBadge(updated);
+      sendResponse({ ok: true, timerState: updated });
+    } else if (msg.type === 'PAUSE_TIMER') {
+      const { timerState } = await getStored();
+      const left = timerState.targetEndTime
+        ? Math.max(0, Math.round((timerState.targetEndTime - Date.now()) / 1000))
+        : timerState.secondsLeft;
+      const updated = {
+        ...timerState,
+        isRunning: false,
+        targetEndTime: null,
+        secondsLeft: left,
+      };
+      await chrome.storage.local.set({ timerState: updated });
+      await chrome.alarms.clear(ALARM_NAME);
+      await chrome.alarms.clear(BADGE_ALARM);
+      await updateBadge(updated);
+      sendResponse({ ok: true, timerState: updated });
+    } else if (msg.type === 'STOP_OR_WITHER') {
+      const { timerState } = await getStored();
+      const elapsed = Math.max(0, timerState.totalSeconds - (msg.secondsLeft ?? timerState.secondsLeft));
+      let updated = {
+        ...timerState,
+        isRunning: false,
+        targetEndTime: null,
+        startedAt: null,
+        secondsLeft: timerState.totalSeconds,
+      };
+      let withered = null;
+      if (msg.wither && elapsed >= 10 && timerState.mode === 'focus') {
+        withered = {
+          id: `sess_${Date.now()}_ext`,
+          taskId: null,
+          taskTitle: timerState.taskTitle || 'Deep Focus',
+          projectId: null,
+          durationMinutes: Math.max(1, Math.round(elapsed / 60)),
+          startedAt: timerState.startedAt || new Date(Date.now() - elapsed * 1000).toISOString(),
+          completedAt: new Date().toISOString(),
+          treeSpeciesId: timerState.selectedSpeciesId || 'pine',
+          isCompleted: false,
+          coinsEarned: 0,
+        };
+        updated.sessions = [...(timerState.sessions || []), withered];
+      }
+      await chrome.storage.local.set({ timerState: updated });
+      await chrome.alarms.clear(ALARM_NAME);
+      await chrome.alarms.clear(BADGE_ALARM);
+      await updateBadge(updated);
+      if (withered) await pushSessionToSupabase(withered);
+      sendResponse({ ok: true, timerState: updated });
+    } else if (msg.type === 'CHECK_COMPLETE') {
+      const { timerState } = await getStored();
+      if (timerState.isRunning && timerState.targetEndTime && Date.now() >= timerState.targetEndTime) {
+        await completeCurrentTimer();
+      }
+      const fresh = await getStored();
+      sendResponse({ ok: true, timerState: fresh.timerState });
+    } else {
+      sendResponse({ ok: false });
+    }
+  })();
+  return true;
+});

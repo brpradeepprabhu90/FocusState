@@ -13,6 +13,7 @@ import '../models/tree_species.dart';
 import '../services/app_blocker_service.dart';
 import '../services/audio_service.dart';
 import '../services/storage_service.dart';
+import '../services/sync_service.dart';
 import '../widgets/ambient_sound_selector.dart';
 import '../widgets/app_blocker_list.dart';
 import '../widgets/timer_display.dart';
@@ -413,6 +414,19 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
     }
 
     await _saveTimerState();
+    unawaited(
+      SyncService.instance.pushActiveTimer(
+        isRunning: true,
+        mode: _mode.name,
+        totalSeconds: _totalSessionSeconds,
+        secondsLeft: _secondsLeft,
+        targetEndTime: DateTime.now().add(Duration(seconds: _secondsLeft)),
+        startedAt: _sessionStartedAt,
+        taskId: widget.activeTask?.id,
+        taskTitle: widget.activeTask?.title,
+        treeSpeciesId: widget.settings.selectedTreeSpeciesId,
+      ),
+    );
     if (_mode == TimerMode.focus) {
       await _audioService.playAmbientSound(_selectedSound, _soundVolume);
     }
@@ -425,6 +439,18 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
       _tickTimer?.cancel();
     }
     _saveTimerState();
+    unawaited(
+      SyncService.instance.pushActiveTimer(
+        isRunning: false,
+        mode: _mode.name,
+        totalSeconds: _totalSessionSeconds,
+        secondsLeft: _secondsLeft,
+        startedAt: _sessionStartedAt,
+        taskId: widget.activeTask?.id,
+        taskTitle: widget.activeTask?.title,
+        treeSpeciesId: widget.settings.selectedTreeSpeciesId,
+      ),
+    );
     _updateNativeAppBlocker(false);
     _audioService.stopAmbientSound();
   }
