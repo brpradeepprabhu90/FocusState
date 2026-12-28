@@ -6,6 +6,7 @@ import 'package:flow_state_app/models/app_settings.dart';
 import 'package:flow_state_app/models/focus_session.dart';
 import 'package:flow_state_app/models/task.dart';
 import 'package:flow_state_app/models/tree_species.dart';
+import 'package:flow_state_app/services/notification_service.dart';
 import 'package:flow_state_app/services/sync_service.dart';
 
 void main() {
@@ -119,5 +120,14 @@ void main() {
     controller.deleteTask('t_del');
     expect(controller.activeTask, isNull);
     expect(controller.isTimerRunning, isFalse);
+  });
+
+  test('NotificationService parses 12h and 24h reminder times', () {
+    expect(NotificationService.parseReminderTime('14:30'), (hour: 14, minute: 30));
+    expect(NotificationService.parseReminderTime('9:05'), (hour: 9, minute: 5));
+    expect(NotificationService.parseReminderTime('2:30 PM'), (hour: 14, minute: 30));
+    expect(NotificationService.parseReminderTime('12:00 AM'), (hour: 0, minute: 0));
+    expect(NotificationService.parseReminderTime('12:15 PM'), (hour: 12, minute: 15));
+    expect(NotificationService.parseReminderTime('invalid'), isNull);
   });
 }

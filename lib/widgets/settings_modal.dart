@@ -85,6 +85,31 @@ class _SettingsModalState extends State<SettingsModal> {
     super.dispose();
   }
 
+  AppSettings _buildUpdatedSettings() {
+    return widget.settings.copyWith(
+      defaultPomodoroMinutes:
+          (int.tryParse(_pomodoroController.text) ?? widget.settings.defaultPomodoroMinutes)
+              .clamp(1, 180),
+      shortBreakMinutes:
+          (int.tryParse(_shortBreakController.text) ?? widget.settings.shortBreakMinutes)
+              .clamp(1, 60),
+      longBreakMinutes:
+          (int.tryParse(_longBreakController.text) ?? widget.settings.longBreakMinutes)
+              .clamp(1, 90),
+      sessionsBeforeLongBreak: _sessionsBeforeLongBreak,
+      autoStartBreaks: _autoStartBreaks,
+      autoStartFocus: _autoStartFocus,
+      defaultAppBlockerEnabled: _blockerDefault,
+      hapticFeedbackEnabled: _hapticEnabled,
+      notificationsEnabled: _notificationsEnabled,
+    );
+  }
+
+  /// Persists switch toggles immediately so closing the modal never drops changes.
+  void _persistQuickSettings() {
+    widget.onSaveSettings(_buildUpdatedSettings());
+  }
+
   Future<void> _refreshPermissions() async {
     final acc = await _appBlockerService.checkAccessibilityPermission();
     final bat = await _appBlockerService.checkBatteryOptimization();
@@ -335,17 +360,25 @@ class _SettingsModalState extends State<SettingsModal> {
               contentPadding: EdgeInsets.zero,
               secondary: const Icon(Icons.coffee_outlined, color: AppConstants.accentTeal),
               title: const Text('Auto-start Breaks'),
+              subtitle: const Text('Start Short/Long Break automatically after Focus'),
               value: _autoStartBreaks,
               activeThumbColor: AppConstants.primaryForest,
-              onChanged: (val) => setState(() => _autoStartBreaks = val),
+              onChanged: (val) {
+                setState(() => _autoStartBreaks = val);
+                _persistQuickSettings();
+              },
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               secondary: const Icon(Icons.play_arrow_outlined, color: AppConstants.primaryForest),
               title: const Text('Auto-start Next Focus'),
+              subtitle: const Text('Start next Pomodoro automatically after Break'),
               value: _autoStartFocus,
               activeThumbColor: AppConstants.primaryForest,
-              onChanged: (val) => setState(() => _autoStartFocus = val),
+              onChanged: (val) {
+                setState(() => _autoStartFocus = val);
+                _persistQuickSettings();
+              },
             ),
             if (_isAndroid)
               SwitchListTile(
@@ -355,7 +388,10 @@ class _SettingsModalState extends State<SettingsModal> {
                 subtitle: const Text('Block distracting apps during focus sessions'),
                 value: _blockerDefault,
                 activeThumbColor: AppConstants.primaryForest,
-                onChanged: (val) => setState(() => _blockerDefault = val),
+                onChanged: (val) {
+                  setState(() => _blockerDefault = val);
+                  _persistQuickSettings();
+                },
               ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -363,7 +399,10 @@ class _SettingsModalState extends State<SettingsModal> {
               title: const Text('Haptic Feedback'),
               value: _hapticEnabled,
               activeThumbColor: AppConstants.primaryForest,
-              onChanged: (val) => setState(() => _hapticEnabled = val),
+              onChanged: (val) {
+                setState(() => _hapticEnabled = val);
+                _persistQuickSettings();
+              },
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -371,7 +410,10 @@ class _SettingsModalState extends State<SettingsModal> {
               title: const Text('Notifications'),
               value: _notificationsEnabled,
               activeThumbColor: AppConstants.primaryForest,
-              onChanged: (val) => setState(() => _notificationsEnabled = val),
+              onChanged: (val) {
+                setState(() => _notificationsEnabled = val);
+                _persistQuickSettings();
+              },
             ),
 
             // Android-only permissions section
@@ -488,21 +530,7 @@ class _SettingsModalState extends State<SettingsModal> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 onPressed: () {
-                  final updated = widget.settings.copyWith(
-                    defaultPomodoroMinutes:
-                        (int.tryParse(_pomodoroController.text) ?? 25).clamp(1, 180),
-                    shortBreakMinutes:
-                        (int.tryParse(_shortBreakController.text) ?? 5).clamp(1, 60),
-                    longBreakMinutes:
-                        (int.tryParse(_longBreakController.text) ?? 15).clamp(1, 90),
-                    sessionsBeforeLongBreak: _sessionsBeforeLongBreak,
-                    autoStartBreaks: _autoStartBreaks,
-                    autoStartFocus: _autoStartFocus,
-                    defaultAppBlockerEnabled: _blockerDefault,
-                    hapticFeedbackEnabled: _hapticEnabled,
-                    notificationsEnabled: _notificationsEnabled,
-                  );
-                  widget.onSaveSettings(updated);
+                  widget.onSaveSettings(_buildUpdatedSettings());
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(

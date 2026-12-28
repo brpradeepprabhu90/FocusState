@@ -64,6 +64,7 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
   Timer? _tickTimer;
   StreamSubscription<Map<String, dynamic>?>? _serviceSubscription;
   StreamSubscription<Map<String, dynamic>?>? _completionSubscription;
+  StreamSubscription<Map<String, dynamic>?>? _phaseSubscription;
 
   late bool _isAppBlockerEnabled;
   late List<AppInfo> _appsToBlock;
@@ -94,12 +95,48 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
         if (!mounted || event == null) return;
         setState(() {
           _secondsLeft = (event['secondsLeft'] as num?)?.toInt() ?? _secondsLeft;
+          final modeStr = event['mode'] as String?;
+          if (modeStr != null) {
+            _mode = TimerMode.values.firstWhere((m) => m.name == modeStr, orElse: () => _mode);
+          }
+          final cycle = (event['completedInCycle'] as num?)?.toInt();
+          if (cycle != null) _completedInCycle = cycle;
         });
       });
 
-      _completionSubscription = FlutterBackgroundService().on('timerCompleted').listen((_) {
+      _completionSubscription = FlutterBackgroundService().on('timerCompleted').listen((event) {
         if (!mounted) return;
-        _handleTimerCompleted();
+        _handleBackgroundTimerCompleted(event);
+      });
+
+      _phaseSubscription = FlutterBackgroundService().on('phaseChanged').listen((event) {
+        if (!mounted || event == null) return;
+        final modeStr = event['mode'] as String?;
+        final nextMode = TimerMode.values.firstWhere(
+          (m) => m.name == modeStr,
+          orElse: () => _mode,
+        );
+        final nextTotal = (event['totalSeconds'] as num?)?.toInt() ?? _totalSessionSeconds;
+        final nextLeft = (event['secondsLeft'] as num?)?.toInt() ?? nextTotal;
+        final nextCycle = (event['completedInCycle'] as num?)?.toInt() ?? _completedInCycle;
+        final startedMs = (event['startedAtMs'] as num?)?.toInt();
+
+        setState(() {
+          _mode = nextMode;
+          _totalSessionSeconds = nextTotal;
+          _secondsLeft = nextLeft;
+          _completedInCycle = nextCycle;
+          _sessionStartedAt = startedMs != null
+              ? DateTime.fromMillisecondsSinceEpoch(startedMs)
+              : DateTime.now();
+        });
+        _saveTimerState();
+        if (nextMode == TimerMode.focus) {
+          _audioService.playAmbientSound(_selectedSound, _soundVolume);
+        } else {
+          _audioService.stopAmbientSound();
+          _updateNativeAppBlocker(false);
+        }
       });
     }
 
@@ -277,6 +314,15 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
       _isAppBlockerEnabled = widget.settings.defaultAppBlockerEnabled;
     }
 
+    if (_isMobilePlatform &&
+        (widget.settings.autoStartBreaks != oldWidget.settings.autoStartBreaks ||
+            widget.settings.autoStartFocus != oldWidget.settings.autoStartFocus)) {
+      FlutterBackgroundService().invoke('updateAutoStart', {
+        'autoStartBreaks': widget.settings.autoStartBreaks,
+        'autoStartFocus': widget.settings.autoStartFocus,
+      });
+    }
+
     if (defaultMinsChanged) {
       _customFocusMinutes = widget.settings.defaultPomodoroMinutes;
     }
@@ -312,6 +358,7 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _serviceSubscription?.cancel();
     _completionSubscription?.cancel();
+    _phaseSubscription?.cancel();
     _tickTimer?.cancel();
     _audioService.stopAmbientSound();
     _audioService.dispose();
@@ -386,16 +433,26 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
         await service.startService();
       }
 
+      final focusMins = widget.activeTask?.durationMinutes ?? _customFocusMinutes;
       service.invoke('startTimer', {
         'secondsLeft': _secondsLeft,
         'seconds': _secondsLeft,
         'sessionDurationSeconds': _totalSessionSeconds,
+        'mode': _mode.name,
         'isBreak': _mode != TimerMode.focus,
         'taskTitle': _mode == TimerMode.focus
             ? (widget.activeTask?.title ?? 'Deep Focus')
             : (_mode == TimerMode.longBreak ? 'Long Break' : 'Short Break'),
+        'focusTaskTitle': widget.activeTask?.title ?? 'Deep Focus',
         'estimatedPomodoros': widget.activeTask?.estimatedPomodoros ?? 1,
         'completedPomodoros': widget.activeTask?.completedPomodoros ?? 0.0,
+        'completedInCycle': _completedInCycle,
+        'sessionsBeforeLongBreak': widget.settings.sessionsBeforeLongBreak,
+        'focusMinutes': focusMins,
+        'shortBreakMinutes': widget.settings.shortBreakMinutes,
+        'longBreakMinutes': widget.settings.longBreakMinutes,
+        'autoStartBreaks': widget.settings.autoStartBreaks,
+        'autoStartFocus': widget.settings.autoStartFocus,
       });
     } else {
       _tickTimer?.cancel();
@@ -455,16 +512,101 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
     _audioService.stopAmbientSound();
   }
 
+  void _handleBackgroundTimerCompleted(Map<String, dynamic>? event) {
+    if (widget.settings.hapticFeedbackEnabled) {
+      HapticFeedback.heavyImpact();
+    }
+
+    final completedModeStr = (event?['completedMode'] as String?) ?? _mode.name;
+    final completedMode = TimerMode.values.firstWhere(
+      (m) => m.name == completedModeStr,
+      orElse: () => _mode,
+    );
+    final plannedMinutes = (event?['plannedMinutes'] as num?)?.toInt() ?? (_totalSessionSeconds ~/ 60);
+    final startedAtMs = (event?['startedAtMs'] as num?)?.toInt();
+    final startedAt = startedAtMs != null
+        ? DateTime.fromMillisecondsSinceEpoch(startedAtMs)
+        : (_sessionStartedAt ?? DateTime.now().subtract(Duration(minutes: plannedMinutes)));
+    final cycleFromService = (event?['completedInCycle'] as num?)?.toInt();
+    final autoStartedNext = (event?['autoStartedNext'] as bool?) ?? false;
+
+    if (cycleFromService != null) {
+      _completedInCycle = cycleFromService;
+    } else if (completedMode == TimerMode.focus) {
+      _completedInCycle++;
+    }
+
+    if (completedMode == TimerMode.focus) {
+      widget.onSessionCompleted(plannedMinutes, startedAt);
+      _updateNativeAppBlocker(false);
+    }
+
+    final nextModeStr = event?['nextMode'] as String?;
+    final nextMode = nextModeStr != null
+        ? TimerMode.values.firstWhere(
+            (m) => m.name == nextModeStr,
+            orElse: () => completedMode == TimerMode.focus
+                ? ((_completedInCycle % widget.settings.sessionsBeforeLongBreak == 0)
+                    ? TimerMode.longBreak
+                    : TimerMode.shortBreak)
+                : TimerMode.focus,
+          )
+        : (completedMode == TimerMode.focus
+            ? ((_completedInCycle % widget.settings.sessionsBeforeLongBreak == 0)
+                ? TimerMode.longBreak
+                : TimerMode.shortBreak)
+            : TimerMode.focus);
+
+    final nextTotal = (event?['nextTotalSeconds'] as num?)?.toInt();
+
+    setState(() {
+      _applyModeDuration(nextMode, resetLeft: true);
+      if (nextTotal != null && nextTotal > 0) {
+        _totalSessionSeconds = nextTotal;
+        _secondsLeft = nextTotal;
+      }
+      if (autoStartedNext) {
+        _sessionStartedAt = DateTime.now();
+      }
+    });
+
+    if (autoStartedNext) {
+      // Service already transitioned & kept running; keep UI state running without racing pauseTimer.
+      _saveTimerState();
+      if (!widget.isTimerRunning) {
+        widget.onResumeTimer();
+      }
+      if (nextMode == TimerMode.focus) {
+        _audioService.playAmbientSound(_selectedSound, _soundVolume);
+        if (_isAndroid && _isAppBlockerEnabled) {
+          _appBlockerService.checkPermissions().then((ok) {
+            if (ok) _updateNativeAppBlocker(true);
+          });
+        }
+      } else {
+        _audioService.stopAmbientSound();
+      }
+    } else {
+      _audioService.stopAmbientSound();
+      _clearTimerState();
+      if (widget.isTimerRunning) {
+        widget.onPauseTimer();
+      }
+    }
+  }
+
   void _handleTimerCompleted() {
     if (widget.settings.hapticFeedbackEnabled) {
       HapticFeedback.heavyImpact();
     }
-    _pauseTimersInternal();
-    _clearTimerState();
+    _tickTimer?.cancel();
+    _audioService.stopAmbientSound();
+    _updateNativeAppBlocker(false);
 
     final completedMode = _mode;
     final plannedMinutes = _totalSessionSeconds ~/ 60;
-    final startedAt = _sessionStartedAt ?? DateTime.now().subtract(Duration(seconds: _totalSessionSeconds));
+    final startedAt =
+        _sessionStartedAt ?? DateTime.now().subtract(Duration(seconds: _totalSessionSeconds));
 
     if (completedMode == TimerMode.focus) {
       _completedInCycle++;
@@ -480,27 +622,20 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
       });
 
       if (widget.settings.autoStartBreaks) {
-        if (!widget.isTimerRunning) {
-          widget.onResumeTimer();
-        } else {
-          _startTimer();
-        }
-      } else if (widget.isTimerRunning) {
-        widget.onPauseTimer();
+        _startTimer();
+      } else {
+        _clearTimerState();
+        if (widget.isTimerRunning) widget.onPauseTimer();
       }
     } else {
-      // Break completed -> back to focus
       setState(() {
         _applyModeDuration(TimerMode.focus, resetLeft: true);
       });
       if (widget.settings.autoStartFocus) {
-        if (!widget.isTimerRunning) {
-          widget.onResumeTimer();
-        } else {
-          _startTimer();
-        }
-      } else if (widget.isTimerRunning) {
-        widget.onPauseTimer();
+        _startTimer();
+      } else {
+        _clearTimerState();
+        if (widget.isTimerRunning) widget.onPauseTimer();
       }
     }
   }

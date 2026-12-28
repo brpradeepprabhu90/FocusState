@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'app.dart';
+import 'services/notification_service.dart';
 import 'services/timer_service.dart';
 
 void main() {
@@ -19,20 +19,10 @@ void main() {
 Future<void> _initializePlatformServices() async {
   if (kIsWeb) return;
 
-  if (Platform.isAndroid || Platform.isLinux) {
-    try {
-      final flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
-      const initializationSettingsAndroid = AndroidInitializationSettings('launcher_icon');
-      const initializationSettingsLinux =
-          LinuxInitializationSettings(defaultActionName: 'Open notification');
-      const initializationSettings = InitializationSettings(
-        android: initializationSettingsAndroid,
-        linux: initializationSettingsLinux,
-      );
-      await flutterLocalNotificationsPlugin.initialize(settings: initializationSettings);
-    } catch (e, stack) {
-      debugPrint('Notification initialization failed: $e\n$stack');
-    }
+  try {
+    await NotificationService.instance.initialize();
+  } catch (e, stack) {
+    debugPrint('Notification initialization failed: $e\n$stack');
   }
 
   if (Platform.isAndroid || Platform.isIOS) {

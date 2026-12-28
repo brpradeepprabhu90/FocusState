@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
 import '../models/project.dart';
 import '../models/task.dart';
+import '../services/notification_service.dart';
 
 class AddTaskModal extends StatefulWidget {
   final List<Project> projects;
@@ -89,13 +90,28 @@ class _AddTaskModalState extends State<AddTaskModal> {
   }
 
   Future<void> _pickReminderTime() async {
+    final parsed = NotificationService.parseReminderTime(_reminderTime);
+    final initial = parsed != null
+        ? TimeOfDay(hour: parsed.hour, minute: parsed.minute)
+        : TimeOfDay.now();
     final picked = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.now(),
+      initialTime: initial,
     );
     if (picked != null && mounted) {
-      setState(() => _reminderTime = picked.format(context));
+      final hh = picked.hour.toString().padLeft(2, '0');
+      final mm = picked.minute.toString().padLeft(2, '0');
+      setState(() {
+        _reminderTime = '$hh:$mm';
+        _enableNotification = true;
+      });
     }
+  }
+
+  String _displayReminderTime(BuildContext context) {
+    final parsed = NotificationService.parseReminderTime(_reminderTime);
+    if (parsed == null) return _reminderTime ?? 'Reminder';
+    return TimeOfDay(hour: parsed.hour, minute: parsed.minute).format(context);
   }
 
   void _save() {
@@ -323,7 +339,7 @@ class _AddTaskModalState extends State<AddTaskModal> {
                   child: OutlinedButton.icon(
                     icon: const Icon(Icons.alarm, size: 16),
                     label: Text(
-                      _reminderTime ?? 'Reminder',
+                      _reminderTime == null ? 'Reminder' : _displayReminderTime(context),
                       overflow: TextOverflow.ellipsis,
                     ),
                     onPressed: _pickReminderTime,
@@ -337,6 +353,22 @@ class _AddTaskModalState extends State<AddTaskModal> {
                   ),
               ],
             ),
+            if (_reminderTime != null) ...[
+              const SizedBox(height: 6),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                secondary: const Icon(
+                  Icons.notifications_active_outlined,
+                  color: AppConstants.primaryForest,
+                  size: 20,
+                ),
+                title: const Text('Reminder Notification', style: TextStyle(fontSize: 13)),
+                value: _enableNotification,
+                activeThumbColor: AppConstants.primaryForest,
+                onChanged: (val) => setState(() => _enableNotification = val),
+              ),
+            ],
             const SizedBox(height: 12),
 
             DropdownButtonFormField<String>(

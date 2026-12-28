@@ -9,6 +9,7 @@ import '../models/project.dart';
 import '../models/streak_data.dart';
 import '../models/task.dart';
 import '../models/tree_species.dart';
+import '../services/notification_service.dart';
 import '../services/storage_service.dart';
 import '../services/sync_service.dart';
 
@@ -88,6 +89,14 @@ class AppController extends ChangeNotifier {
     recalculateStreak();
     _isInitialized = true;
     notifyListeners();
+
+    // Reschedule active task reminders on startup (safe & non-blocking)
+    unawaited(
+      NotificationService.instance.rescheduleAllTasks(
+        tasks,
+        globalNotificationsEnabled: settings.notificationsEnabled,
+      ),
+    );
 
     // Initialize Supabase sync non-blockingly in background
     SyncService.instance.attachRemoteChangeListener(_scheduleRemotePull);
@@ -356,9 +365,18 @@ class AppController extends ChangeNotifier {
   }
 
   void updateSettings(AppSettings newSettings) {
+    final notifChanged = settings.notificationsEnabled != newSettings.notificationsEnabled;
     settings = newSettings;
     saveSettings();
     recalculateStreak();
+    if (notifChanged) {
+      unawaited(
+        NotificationService.instance.rescheduleAllTasks(
+          tasks,
+          globalNotificationsEnabled: settings.notificationsEnabled,
+        ),
+      );
+    }
     notifyListeners();
   }
 
@@ -446,6 +464,17 @@ class AppController extends ChangeNotifier {
       _storageService.saveActiveTaskId(null);
     }
 
+    if (completed) {
+      unawaited(NotificationService.instance.cancelTaskReminders(task.id));
+    } else if (task.reminderTime != null) {
+      unawaited(
+        NotificationService.instance.scheduleTaskReminder(
+          task,
+          globalNotificationsEnabled: settings.notificationsEnabled,
+        ),
+      );
+    }
+
     bool spawnedNext = false;
     if (completed && !wasCompleted && task.repeatFrequency != 'Never') {
       final nextDue = _computeNextDueDate(task);
@@ -463,6 +492,14 @@ class AppController extends ChangeNotifier {
         estimatedPomodoros: task.estimatedPomodoros,
       );
       tasks.add(nextTask);
+      if (nextTask.reminderTime != null) {
+        unawaited(
+          NotificationService.instance.scheduleTaskReminder(
+            nextTask,
+            globalNotificationsEnabled: settings.notificationsEnabled,
+          ),
+        );
+      }
       spawnedNext = true;
     }
 
@@ -480,6 +517,14 @@ class AppController extends ChangeNotifier {
   void addNewTask(Task newTask) {
     tasks.add(newTask);
     saveTasks();
+    if (newTask.reminderTime != null) {
+      unawaited(
+        NotificationService.instance.scheduleTaskReminder(
+          newTask,
+          globalNotificationsEnabled: settings.notificationsEnabled,
+        ),
+      );
+    }
     notifyListeners();
   }
 
@@ -491,6 +536,12 @@ class AppController extends ChangeNotifier {
         activeTask = updatedTask;
       }
       saveTasks();
+      unawaited(
+        NotificationService.instance.scheduleTaskReminder(
+          updatedTask,
+          globalNotificationsEnabled: settings.notificationsEnabled,
+        ),
+      );
       notifyListeners();
     }
   }
@@ -503,6 +554,7 @@ class AppController extends ChangeNotifier {
       _storageService.saveActiveTaskId(null);
     }
     saveTasks();
+    unawaited(NotificationService.instance.cancelTaskReminders(taskId));
     unawaited(SyncService.instance.markTaskDeleted(taskId));
     notifyListeners();
   }
