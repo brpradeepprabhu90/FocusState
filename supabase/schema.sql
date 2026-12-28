@@ -101,7 +101,13 @@ alter table public.tasks enable row level security;
 alter table public.focus_sessions enable row level security;
 alter table public.active_timer enable row level security;
 
--- Explicit Data API grants (safe alongside strict RLS below)
+-- Explicit Data API grants (defense-in-depth alongside strict RLS below)
+revoke all on public.profiles from anon, public;
+revoke all on public.projects from anon, public;
+revoke all on public.tasks from anon, public;
+revoke all on public.focus_sessions from anon, public;
+revoke all on public.active_timer from anon, public;
+
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.profiles to authenticated;
 grant select, insert, update, delete on public.projects to authenticated;

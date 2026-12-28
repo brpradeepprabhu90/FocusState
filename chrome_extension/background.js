@@ -53,11 +53,52 @@ async function updateBadge(state) {
   await chrome.action.setBadgeText({ text: formatBadge(left) });
 }
 
-async function supabaseFetch(cfg, session, path, options = {}) {
-  if (!cfg.url || !cfg.anonKey || !session?.access_token) return null;
+function isTokenExpiringSoon(session) {
+  if (!session?.expires_at) return false;
+  return Math.floor(Date.now() / 1000) >= session.expires_at - 60;
+}
+
+async function refreshAuthSession(cfg, session) {
+  if (!cfg.url || !cfg.anonKey || !session?.refresh_token) return null;
+  const resp = await fetch(`${cfg.url.replace(/\/$/, '')}/auth/v1/token?grant_type=refresh_token`, {
+    method: 'POST',
+    headers: {
+      apikey: cfg.anonKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ refresh_token: session.refresh_token }),
+  });
+  if (!resp.ok) {
+    if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+      await chrome.storage.local.remove('authSession');
+    }
+    return null;
+  }
+  const data = await resp.json();
+  if (!data?.access_token) return null;
+  const updated = {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token || session.refresh_token,
+    expires_at: data.expires_at || (Math.floor(Date.now() / 1000) + (data.expires_in || 3600)),
+    user: data.user || session.user,
+  };
+  await chrome.storage.local.set({ authSession: updated });
+  return updated;
+}
+
+async function supabaseFetch(cfg, _session, path, options = {}, retried = false) {
+  const fresh = (await chrome.storage.local.get(['authSession'])).authSession;
+  if (!cfg.url || !cfg.anonKey || !fresh?.access_token) return null;
+  let activeSession = fresh;
+  if (!retried && isTokenExpiringSoon(activeSession)) {
+    const refreshed = await refreshAuthSession(cfg, activeSession);
+    if (!refreshed) throw new Error('Session expired. Please sign in again.');
+    activeSession = refreshed;
+  }
+
   const headers = {
     apikey: cfg.anonKey,
-    Authorization: `Bearer ${session.access_token}`,
+    Authorization: `Bearer ${activeSession.access_token}`,
     'Content-Type': 'application/json',
     Prefer: 'resolution=merge-duplicates,return=representation',
     ...(options.headers || {}),
@@ -66,6 +107,13 @@ async function supabaseFetch(cfg, session, path, options = {}) {
     ...options,
     headers,
   });
+  if (resp.status === 401 && !retried) {
+    const refreshed = await refreshAuthSession(cfg, activeSession);
+    if (refreshed) {
+      return supabaseFetch(cfg, refreshed, path, options, true);
+    }
+    throw new Error('Session expired. Please sign in again.');
+  }
   if (!resp.ok) {
     const txt = await resp.text();
     throw new Error(`Supabase ${resp.status}: ${txt}`);

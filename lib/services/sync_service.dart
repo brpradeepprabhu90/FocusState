@@ -51,7 +51,13 @@ class SyncService extends ChangeNotifier {
     _onRemoteChange = callback;
   }
 
+  @visibleForTesting
+  static bool skipAutoInitialize = false;
+
   Future<bool> initialize({SupabaseConfig? overrideConfig}) async {
+    if (skipAutoInitialize && overrideConfig == null) {
+      return false;
+    }
     final config = overrideConfig ?? await SupabaseConfig.load();
     if (!config.isConfigured) {
       _isInitialized = false;

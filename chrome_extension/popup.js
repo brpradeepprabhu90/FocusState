@@ -282,9 +282,72 @@ async function loadAll() {
   }
 }
 
-async function supabaseReq(path, options = {}, useAuth = true) {
+function buildAuthSession(data, fallbackUser = null, fallbackRefresh = null) {
+  return {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token || fallbackRefresh,
+    expires_at: data.expires_at || (Math.floor(Date.now() / 1000) + (data.expires_in || 3600)),
+    user: data.user || fallbackUser,
+  };
+}
+
+function isTokenExpiringSoon(session) {
+  if (!session?.expires_at) return false;
+  return Math.floor(Date.now() / 1000) >= session.expires_at - 60;
+}
+
+async function refreshAuthSession() {
+  if (!supabaseConfig.url || !supabaseConfig.anonKey || !authSession?.refresh_token) {
+    return null;
+  }
+  const resp = await fetch(`${supabaseConfig.url.replace(/\/$/, '')}/auth/v1/token?grant_type=refresh_token`, {
+    method: 'POST',
+    headers: {
+      apikey: supabaseConfig.anonKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ refresh_token: authSession.refresh_token }),
+  });
+  if (!resp.ok) {
+    if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+      authSession = null;
+      await chrome.storage.local.remove('authSession');
+      renderSyncView();
+      render();
+    }
+    return null;
+  }
+  const data = await resp.json();
+  if (!data?.access_token) return null;
+  authSession = buildAuthSession(data, authSession.user, authSession.refresh_token);
+  await chrome.storage.local.set({ authSession });
+  return authSession;
+}
+
+function base64UrlEncode(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function createPkcePair() {
+  const verifierBytes = new Uint8Array(64);
+  crypto.getRandomValues(verifierBytes);
+  const codeVerifier = base64UrlEncode(verifierBytes);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier));
+  const codeChallenge = base64UrlEncode(new Uint8Array(digest));
+  return { codeVerifier, codeChallenge };
+}
+
+async function supabaseReq(path, options = {}, useAuth = true, retried = false) {
   if (!supabaseConfig.url || !supabaseConfig.anonKey) {
     throw new Error('Configure Supabase URL and Anon Key first.');
+  }
+  if (useAuth && authSession?.access_token && !retried && isTokenExpiringSoon(authSession)) {
+    const refreshed = await refreshAuthSession();
+    if (!refreshed) throw new Error('Session expired. Please sign in again.');
   }
   const headers = {
     apikey: supabaseConfig.anonKey,
@@ -298,6 +361,13 @@ async function supabaseReq(path, options = {}, useAuth = true) {
     ...options,
     headers,
   });
+  if (resp.status === 401 && useAuth && !retried) {
+    const refreshed = await refreshAuthSession();
+    if (refreshed) {
+      return supabaseReq(path, options, useAuth, true);
+    }
+    throw new Error('Session expired. Please sign in again.');
+  }
   const text = await resp.text();
   if (!resp.ok) {
     let msg = text;
@@ -421,22 +491,29 @@ async function handleGoogleSignIn() {
   setStatus('Opening Google Sign-In...');
   try {
     const redirectUrl = chrome.identity.getRedirectURL();
-    const authUrl = `${supabaseConfig.url.replace(/\/$/, '')}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectUrl)}`;
+    const { codeVerifier, codeChallenge } = await createPkcePair();
+    const authUrl = `${supabaseConfig.url.replace(/\/$/, '')}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectUrl)}&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=S256`;
     const responseUrl = await chrome.identity.launchWebAuthFlow({
       url: authUrl,
       interactive: true,
     });
-    const hash = responseUrl.split('#')[1] || '';
-    const params = new URLSearchParams(hash);
-    const accessToken = params.get('access_token');
-    const refreshToken = params.get('refresh_token');
-    if (!accessToken) throw new Error('No access token returned.');
+    const parsedUrl = new URL(responseUrl);
+    const errorDesc = parsedUrl.searchParams.get('error_description') || parsedUrl.searchParams.get('error');
+    if (errorDesc) throw new Error(errorDesc);
 
-    const user = await supabaseReq('/auth/v1/user', {
-      headers: { Authorization: `Bearer ${accessToken}` },
+    const authCode = parsedUrl.searchParams.get('code');
+    if (!authCode) throw new Error('No authorization code returned.');
+
+    const data = await supabaseReq('/auth/v1/token?grant_type=pkce', {
+      method: 'POST',
+      body: JSON.stringify({
+        auth_code: authCode,
+        code_verifier: codeVerifier,
+      }),
     }, false);
+    if (!data?.access_token) throw new Error('Token exchange failed.');
 
-    authSession = { access_token: accessToken, refresh_token: refreshToken, user };
+    authSession = buildAuthSession(data);
     await chrome.storage.local.set({ authSession });
     renderSyncView();
     await syncAllWithSupabase();
@@ -464,11 +541,7 @@ async function handleEmailAuth() {
       setStatus('Account created! Check your email to confirm.');
       return;
     }
-    authSession = {
-      access_token: data.access_token,
-      refresh_token: data.refresh_token,
-      user: data.user,
-    };
+    authSession = buildAuthSession(data);
     await chrome.storage.local.set({ authSession });
     renderSyncView();
     await syncAllWithSupabase();
@@ -600,6 +673,17 @@ function wireEvents() {
   el('emailSubmitBtn').addEventListener('click', handleEmailAuth);
   el('syncNowBtn').addEventListener('click', syncAllWithSupabase);
   el('signOutBtn').addEventListener('click', async () => {
+    try {
+      if (authSession?.access_token && supabaseConfig.url && supabaseConfig.anonKey) {
+        await fetch(`${supabaseConfig.url.replace(/\/$/, '')}/auth/v1/logout`, {
+          method: 'POST',
+          headers: {
+            apikey: supabaseConfig.anonKey,
+            Authorization: `Bearer ${authSession.access_token}`,
+          },
+        });
+      }
+    } catch (_) {}
     authSession = null;
     await chrome.storage.local.remove('authSession');
     setStatus('Signed out.');

@@ -12,7 +12,7 @@ class SupabaseConfig {
     defaultValue: 'sb_publishable_au2GigQOloIU87w4-d09mA_CrGDdRso',
   );
 
-  static const String androidRedirectUri = 'com.flowstate.app://login-callback/';
+  static const String androidRedirectUri = 'com.flowstate.app://login-callback';
 
   static const String _urlKey = 'flowstate_supabase_url';
   static const String _anonKeyKey = 'flowstate_supabase_anon_key';

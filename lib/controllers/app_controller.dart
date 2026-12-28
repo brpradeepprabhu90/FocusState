@@ -30,6 +30,7 @@ class AppController extends ChangeNotifier {
   bool get isInitialized => _isInitialized;
   Timer? _syncDebounce;
   bool _isApplyingRemote = false;
+  bool _syncPending = false;
 
   Future<void> init() async {
     try {
@@ -117,6 +118,10 @@ class AppController extends ChangeNotifier {
 
   Future<void> syncNow() async {
     if (!SyncService.instance.isSignedIn) return;
+    if (SyncService.instance.isSyncing) {
+      _syncPending = true;
+      return;
+    }
     final merged = await SyncService.instance.syncAll(
       SyncSnapshot(
         settings: settings,
@@ -145,6 +150,16 @@ class AppController extends ChangeNotifier {
         _isApplyingRemote = false;
       }
     }
+    if (_syncPending) {
+      _syncPending = false;
+      await syncNow();
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncDebounce?.cancel();
+    super.dispose();
   }
 
   /// Reloads all data from SharedPreferences (used immediately after importing a backup).

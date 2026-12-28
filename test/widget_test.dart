@@ -6,9 +6,11 @@ import 'package:flow_state_app/models/app_settings.dart';
 import 'package:flow_state_app/models/focus_session.dart';
 import 'package:flow_state_app/models/task.dart';
 import 'package:flow_state_app/models/tree_species.dart';
+import 'package:flow_state_app/services/sync_service.dart';
 
 void main() {
   setUp(() {
+    SyncService.skipAutoInitialize = true;
     SharedPreferences.setMockInitialValues({});
   });
 

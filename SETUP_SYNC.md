@@ -14,7 +14,7 @@ Both the **Android app** and the **Chrome extension** sync via **Supabase (Auth 
    - **Email**: enabled by default.
    - **Google**: toggle **On**, and paste your Google Cloud OAuth Client ID & Secret (with Authorized Redirect URI set to `https://<your-project>.supabase.co/auth/v1/callback`).
 2. In **Authentication → URL Configuration → Redirect URLs**, add:
-   - Android deep link: `com.flowstate.app://login-callback/`
+   - Android deep link: `com.flowstate.app://login-callback`
    - Chrome Extension OAuth callback (copy the exact URL shown inside the extension's **Account & Sync** view after loading it): `https://<your-extension-id>.chromiumapp.org/`
 
 ## 3. Load the Chrome Extension
