@@ -129,6 +129,25 @@ function render() {
   el('coinsCount').textContent = state.focusCoins || 0;
   el('timeDisplay').textContent = formatMMSS(left);
 
+  // Active task bar
+  const tasks = state.tasks || [];
+  const activeTask = state.activeTaskId
+    ? tasks.find((t) => t.id === state.activeTaskId && !t.isCompleted)
+    : null;
+  const dot = el('activeTaskDot');
+  const text = el('activeTaskText');
+  if (activeTask) {
+    dot.classList.add('selected');
+    text.classList.add('selected');
+    text.textContent = activeTask.title;
+  } else {
+    dot.classList.remove('selected');
+    text.classList.remove('selected');
+    text.textContent = tasks.some((t) => !t.isCompleted)
+      ? 'Select a focus task'
+      : 'No task selected • Add task';
+  }
+
   // Mode buttons
   document.querySelectorAll('.mode-btn').forEach((btn) => {
     btn.classList.remove('active', 'break-active');
@@ -254,8 +273,283 @@ function setStatus(msg, isError = false) {
   s.classList.toggle('error', isError);
 }
 
+function setTaskStatus(msg, isError = false) {
+  const s = el('taskStatus');
+  if (!s) return;
+  s.textContent = msg || '';
+  s.classList.toggle('error', isError);
+}
+
+function taskToRow(task, userId, nowIso, isDeleted = false) {
+  return {
+    user_id: userId,
+    id: task.id,
+    project_id: task.projectId || '',
+    title: task.title,
+    duration_minutes: task.durationMinutes || 25,
+    priority: task.priority || 'Medium',
+    due_date: task.dueDate || null,
+    reminder_time: task.reminderTime || null,
+    repeat_frequency: task.repeatFrequency || 'Never',
+    repeat_days: task.repeatDays || null,
+    enable_notification: task.enableNotification !== false,
+    is_completed: Boolean(task.isCompleted),
+    completed_at: task.completedAt || null,
+    time_spent_seconds: task.timeSpentSeconds || 0,
+    estimated_pomodoros: task.estimatedPomodoros || 1,
+    completed_pomodoros: task.completedPomodoros || 0,
+    interrupted_pomodoros: task.interruptedPomodoros || 0,
+    is_deleted: isDeleted,
+    updated_at: nowIso,
+  };
+}
+
+function rowToTask(r) {
+  return {
+    id: r.id,
+    projectId: r.project_id || '',
+    title: r.title || 'Untitled Task',
+    durationMinutes: r.duration_minutes || 25,
+    priority: r.priority || 'Medium',
+    dueDate: r.due_date || null,
+    reminderTime: r.reminder_time || null,
+    repeatFrequency: r.repeat_frequency || 'Never',
+    repeatDays: r.repeat_days || null,
+    enableNotification: r.enable_notification !== false,
+    isCompleted: Boolean(r.is_completed),
+    completedAt: r.completed_at || null,
+    timeSpentSeconds: r.time_spent_seconds || 0,
+    estimatedPomodoros: r.estimated_pomodoros || 1,
+    completedPomodoros: Number(r.completed_pomodoros || 0),
+    interruptedPomodoros: r.interrupted_pomodoros || 0,
+  };
+}
+
+function formatPomoCount(val) {
+  const num = Number((Number(val || 0)).toFixed(1));
+  return Number.isInteger(num) ? String(num) : String(num);
+}
+
+function buildTaskElement(task) {
+  const item = document.createElement('div');
+  item.className = 'task-item';
+  if (task.id === state.activeTaskId && !task.isCompleted) item.classList.add('active');
+  if (task.isCompleted) item.classList.add('completed');
+
+  const checkBtn = document.createElement('button');
+  checkBtn.className = `task-check${task.isCompleted ? ' checked' : ''}`;
+  checkBtn.title = task.isCompleted ? 'Mark incomplete' : 'Mark complete';
+  checkBtn.textContent = task.isCompleted ? '✓' : '';
+  checkBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleTaskComplete(task.id);
+  });
+
+  const bodyBtn = document.createElement('button');
+  bodyBtn.className = 'task-body';
+  bodyBtn.title = task.isCompleted ? 'Task completed' : 'Select for focus timer';
+  const titleEl = document.createElement('div');
+  titleEl.className = 'task-title';
+  titleEl.textContent = task.title;
+
+  const metaEl = document.createElement('div');
+  metaEl.className = 'task-meta';
+  const durSpan = document.createElement('span');
+  durSpan.textContent = `${task.durationMinutes || 25}m`;
+  const pomoSpan = document.createElement('span');
+  pomoSpan.textContent = `${formatPomoCount(task.completedPomodoros)}/${task.estimatedPomodoros || 1} 🍅`;
+  const prioSpan = document.createElement('span');
+  const prio = (task.priority || 'Medium').toLowerCase();
+  prioSpan.className = `priority-dot ${prio}`;
+  prioSpan.textContent = task.priority || 'Medium';
+  metaEl.append(durSpan, pomoSpan, prioSpan);
+  bodyBtn.append(titleEl, metaEl);
+  bodyBtn.addEventListener('click', () => {
+    if (!task.isCompleted) selectTaskForFocus(task.id);
+  });
+
+  const delBtn = document.createElement('button');
+  delBtn.className = 'task-delete-btn';
+  delBtn.title = 'Delete task';
+  delBtn.textContent = '✕';
+  delBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    deleteTask(task.id);
+  });
+
+  item.append(checkBtn, bodyBtn, delBtn);
+  return item;
+}
+
+function renderTasksView() {
+  const list = el('tasksList');
+  if (!list) return;
+  list.innerHTML = '';
+
+  const tasks = state.tasks || [];
+  const active = tasks.filter((t) => !t.isCompleted);
+  const completed = tasks.filter((t) => t.isCompleted);
+
+  if (tasks.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'tasks-empty';
+    empty.textContent = 'No tasks yet. Add one above to focus and sync with Android!';
+    list.appendChild(empty);
+    return;
+  }
+
+  for (const t of active) {
+    list.appendChild(buildTaskElement(t));
+  }
+  if (completed.length > 0) {
+    const divider = document.createElement('div');
+    divider.className = 'tasks-divider';
+    divider.textContent = `Completed (${completed.length})`;
+    list.appendChild(divider);
+    for (const t of completed) {
+      list.appendChild(buildTaskElement(t));
+    }
+  }
+}
+
+async function pushTaskToSupabase(task) {
+  if (!authSession?.user?.id || !supabaseConfig.url || !supabaseConfig.anonKey) return;
+  try {
+    await supabaseReq('/rest/v1/tasks', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates' },
+      body: JSON.stringify(taskToRow(task, authSession.user.id, new Date().toISOString(), false)),
+    });
+  } catch (err) {
+    setTaskStatus(`Saved locally (sync pending): ${err.message}`, true);
+  }
+}
+
+async function addTask(event) {
+  event.preventDefault();
+  const input = el('taskTitleInput');
+  const title = input.value.trim();
+  if (!title) {
+    setTaskStatus('Enter a task title first.', true);
+    input.focus();
+    return;
+  }
+
+  const durationMinutes = Number(el('taskDurationSelect').value) || 25;
+  const priority = el('taskPrioritySelect').value || 'Medium';
+  const rawPomos = parseInt(el('taskEstPomosInput').value, 10);
+  const estimatedPomodoros = Number.isFinite(rawPomos) ? Math.min(20, Math.max(1, rawPomos)) : 1;
+
+  const newTask = {
+    id: `task_${Date.now()}_ext`,
+    projectId: '',
+    title,
+    durationMinutes,
+    priority,
+    dueDate: new Date().toISOString(),
+    reminderTime: null,
+    repeatFrequency: 'Never',
+    repeatDays: null,
+    enableNotification: true,
+    isCompleted: false,
+    completedAt: null,
+    timeSpentSeconds: 0,
+    estimatedPomodoros,
+    completedPomodoros: 0,
+    interruptedPomodoros: 0,
+  };
+
+  state.tasks = [newTask, ...(state.tasks || [])];
+  if (!state.activeTaskId) {
+    state.activeTaskId = newTask.id;
+    state.taskTitle = newTask.title;
+    if (!state.isRunning && state.mode === 'focus') {
+      state.focusMinutes = durationMinutes;
+      state.totalSeconds = durationMinutes * 60;
+      state.secondsLeft = state.totalSeconds;
+    }
+  }
+
+  input.value = '';
+  el('taskEstPomosInput').value = '1';
+  await saveTimerState();
+  renderTasksView();
+  render();
+  setTaskStatus('Task added!');
+  await pushTaskToSupabase(newTask);
+}
+
+async function toggleTaskComplete(taskId) {
+  const nowIso = new Date().toISOString();
+  let updatedTask = null;
+  state.tasks = (state.tasks || []).map((t) => {
+    if (t.id !== taskId) return t;
+    const isCompleted = !t.isCompleted;
+    updatedTask = {
+      ...t,
+      isCompleted,
+      completedAt: isCompleted ? nowIso : null,
+    };
+    return updatedTask;
+  });
+
+  if (updatedTask?.isCompleted && state.activeTaskId === taskId) {
+    state.activeTaskId = null;
+    state.taskTitle = 'Deep Focus';
+  }
+  await saveTimerState();
+  renderTasksView();
+  render();
+  if (updatedTask) await pushTaskToSupabase(updatedTask);
+}
+
+async function selectTaskForFocus(taskId) {
+  const task = (state.tasks || []).find((t) => t.id === taskId && !t.isCompleted);
+  if (!task) return;
+  state.activeTaskId = task.id;
+  state.taskTitle = task.title;
+  if (!state.isRunning && state.mode === 'focus') {
+    const mins = task.durationMinutes || 25;
+    state.focusMinutes = mins;
+    state.totalSeconds = mins * 60;
+    state.secondsLeft = state.totalSeconds;
+  }
+  await saveTimerState();
+  closePanels();
+  render();
+}
+
+async function deleteTask(taskId) {
+  state.tasks = (state.tasks || []).filter((t) => t.id !== taskId);
+  if (state.activeTaskId === taskId) {
+    state.activeTaskId = null;
+    state.taskTitle = 'Deep Focus';
+  }
+  const pendingDeleted = new Set(state.pendingDeletedTaskIds || []);
+  pendingDeleted.add(taskId);
+  state.pendingDeletedTaskIds = Array.from(pendingDeleted);
+  await saveTimerState();
+  renderTasksView();
+  render();
+  setTaskStatus('Task deleted.');
+
+  if (authSession?.user?.id && supabaseConfig.url && supabaseConfig.anonKey) {
+    try {
+      await supabaseReq(`/rest/v1/tasks?user_id=eq.${authSession.user.id}&id=eq.${encodeURIComponent(taskId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_deleted: true, updated_at: new Date().toISOString() }),
+      });
+      state.pendingDeletedTaskIds = (state.pendingDeletedTaskIds || []).filter((id) => id !== taskId);
+      await saveTimerState();
+    } catch (err) {
+      setTaskStatus(`Deleted locally (sync pending): ${err.message}`, true);
+    }
+  }
+}
+
 function closePanels() {
   el('timerView').classList.remove('hidden');
+  el('tasksView').classList.add('hidden');
   el('speciesView').classList.add('hidden');
   el('syncView').classList.add('hidden');
 }
@@ -387,10 +681,42 @@ async function syncAllWithSupabase() {
     const userId = authSession.user.id;
     const nowIso = new Date().toISOString();
 
-    const [profiles, remoteSessions] = await Promise.all([
+    // Flush any pending task deletions before pulling remote tasks
+    const pendingDeleted = [...(state.pendingDeletedTaskIds || [])];
+    const flushedDeletes = [];
+    for (const delId of pendingDeleted) {
+      await supabaseReq(`/rest/v1/tasks?user_id=eq.${userId}&id=eq.${encodeURIComponent(delId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_deleted: true, updated_at: nowIso }),
+      });
+      flushedDeletes.push(delId);
+    }
+    const deletedSet = new Set(pendingDeleted);
+
+    const [profiles, remoteSessions, remoteTasks] = await Promise.all([
       supabaseReq(`/rest/v1/profiles?user_id=eq.${userId}&select=*`),
       supabaseReq(`/rest/v1/focus_sessions?user_id=eq.${userId}&select=*`),
+      supabaseReq(`/rest/v1/tasks?user_id=eq.${userId}&is_deleted=eq.false&select=*`),
     ]);
+
+    const taskMap = new Map();
+    for (const t of state.tasks || []) {
+      if (!deletedSet.has(t.id)) taskMap.set(t.id, t);
+    }
+    for (const r of remoteTasks || []) {
+      if (deletedSet.has(r.id)) continue;
+      const rt = rowToTask(r);
+      const lt = taskMap.get(rt.id);
+      if (!lt) {
+        taskMap.set(rt.id, rt);
+      } else if (
+        rt.timeSpentSeconds > lt.timeSpentSeconds ||
+        (rt.isCompleted && !lt.isCompleted)
+      ) {
+        taskMap.set(rt.id, rt);
+      }
+    }
+    const mergedTasks = Array.from(taskMap.values());
 
     const remoteProfile = profiles?.[0] || null;
     const sessionMap = new Map();
@@ -421,6 +747,8 @@ async function syncAllWithSupabase() {
     state = {
       ...state,
       sessions: mergedSessions,
+      tasks: mergedTasks,
+      pendingDeletedTaskIds: (state.pendingDeletedTaskIds || []).filter((id) => !flushedDeletes.includes(id)),
       unlockedSpeciesIds: mergedUnlocked,
       focusCoins: mergedCoins,
       focusMinutes: remoteProfile?.default_pomodoro_minutes || state.focusMinutes,
@@ -431,6 +759,11 @@ async function syncAllWithSupabase() {
       selectedSpeciesId: remoteProfile?.selected_tree_species_id || state.selectedSpeciesId,
       lastSyncedAt: nowIso,
     };
+
+    if (state.activeTaskId && !state.tasks.some((t) => t.id === state.activeTaskId && !t.isCompleted)) {
+      state.activeTaskId = null;
+      state.taskTitle = 'Deep Focus';
+    }
 
     await saveTimerState();
 
@@ -475,8 +808,19 @@ async function syncAllWithSupabase() {
       });
     }
 
+    if (mergedTasks.length > 0) {
+      await supabaseReq('/rest/v1/tasks', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates' },
+        body: JSON.stringify(
+          mergedTasks.map((t) => taskToRow(t, userId, nowIso, false))
+        ),
+      });
+    }
+
     setStatus('Synced successfully!');
     render();
+    renderTasksView();
     renderSyncView();
   } catch (err) {
     setStatus(`Sync error: ${err.message}`, true);
@@ -551,6 +895,25 @@ async function handleEmailAuth() {
 }
 
 function wireEvents() {
+  // Active task bar
+  const tasks = state.tasks || [];
+  const activeTask = state.activeTaskId
+    ? tasks.find((t) => t.id === state.activeTaskId && !t.isCompleted)
+    : null;
+  const dot = el('activeTaskDot');
+  const text = el('activeTaskText');
+  if (activeTask) {
+    dot.classList.add('selected');
+    text.classList.add('selected');
+    text.textContent = activeTask.title;
+  } else {
+    dot.classList.remove('selected');
+    text.classList.remove('selected');
+    text.textContent = tasks.some((t) => !t.isCompleted)
+      ? 'Select a focus task'
+      : 'No task selected • Add task';
+  }
+
   // Mode buttons
   document.querySelectorAll('.mode-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -624,10 +987,29 @@ function wireEvents() {
     render();
   });
 
+  // Tasks panel
+  const openTasks = () => {
+    const opening = el('tasksView').classList.contains('hidden');
+    el('timerView').classList.toggle('hidden', opening);
+    el('speciesView').classList.add('hidden');
+    el('syncView').classList.add('hidden');
+    el('tasksView').classList.toggle('hidden', !opening);
+    if (opening) {
+      setTaskStatus('');
+      renderTasksView();
+      el('taskTitleInput').focus();
+    }
+  };
+  el('toggleTasksBtn').addEventListener('click', openTasks);
+  el('activeTaskBar').addEventListener('click', openTasks);
+  el('closeTasksBtn').addEventListener('click', closePanels);
+  el('addTaskForm').addEventListener('submit', addTask);
+
   // Species picker
   const openSpecies = () => {
     if (state.mode !== 'focus' || state.isRunning) return;
     el('timerView').classList.add('hidden');
+    el('tasksView').classList.add('hidden');
     el('syncView').classList.add('hidden');
     el('speciesView').classList.remove('hidden');
     renderSpeciesGrid();
@@ -640,6 +1022,7 @@ function wireEvents() {
   el('toggleSyncBtn').addEventListener('click', () => {
     const opening = el('syncView').classList.contains('hidden');
     el('timerView').classList.toggle('hidden', opening);
+    el('tasksView').classList.add('hidden');
     el('speciesView').classList.add('hidden');
     el('syncView').classList.toggle('hidden', !opening);
     if (opening) renderSyncView();

@@ -20,6 +20,9 @@ const DEFAULT_STATE = {
   unlockedSpeciesIds: ['pine', 'oak'],
   focusCoins: 0,
   sessions: [],
+  tasks: [],
+  pendingDeletedTaskIds: [],
+  activeTaskId: null,
   taskTitle: 'Deep Focus',
   lastSyncedAt: null,
 };
@@ -122,7 +125,7 @@ async function supabaseFetch(cfg, _session, path, options = {}, retried = false)
   return text ? JSON.parse(text) : null;
 }
 
-async function pushSessionToSupabase(sessionRecord) {
+async function pushSessionToSupabase(sessionRecord, updatedTask = null) {
   const { timerState, authSession, supabaseConfig } = await getStored();
   if (!authSession?.user?.id || !supabaseConfig.url || !supabaseConfig.anonKey) return;
 
@@ -148,6 +151,33 @@ async function pushSessionToSupabase(sessionRecord) {
         updated_at: nowIso,
       }),
     });
+
+    if (updatedTask) {
+      await supabaseFetch(supabaseConfig, authSession, '/rest/v1/tasks', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: userId,
+          id: updatedTask.id,
+          project_id: updatedTask.projectId || '',
+          title: updatedTask.title,
+          duration_minutes: updatedTask.durationMinutes || 25,
+          priority: updatedTask.priority || 'Medium',
+          due_date: updatedTask.dueDate || null,
+          reminder_time: updatedTask.reminderTime || null,
+          repeat_frequency: updatedTask.repeatFrequency || 'Never',
+          repeat_days: updatedTask.repeatDays || null,
+          enable_notification: updatedTask.enableNotification !== false,
+          is_completed: Boolean(updatedTask.isCompleted),
+          completed_at: updatedTask.completedAt || null,
+          time_spent_seconds: updatedTask.timeSpentSeconds || 0,
+          estimated_pomodoros: updatedTask.estimatedPomodoros || 1,
+          completed_pomodoros: updatedTask.completedPomodoros || 0,
+          interrupted_pomodoros: updatedTask.interruptedPomodoros || 0,
+          is_deleted: false,
+          updated_at: nowIso,
+        }),
+      });
+    }
 
     await supabaseFetch(supabaseConfig, authSession, '/rest/v1/profiles', {
       method: 'POST',
@@ -190,11 +220,14 @@ async function completeCurrentTimer() {
 
   if (finishedMode === 'focus') {
     const coinsEarned = Math.min(120, Math.max(5, plannedMinutes));
+    const activeTask = timerState.activeTaskId
+      ? (timerState.tasks || []).find((t) => t.id === timerState.activeTaskId)
+      : null;
     const sessionRecord = {
       id: `sess_${Date.now()}_ext`,
-      taskId: null,
-      taskTitle: timerState.taskTitle || 'Deep Focus',
-      projectId: null,
+      taskId: activeTask ? activeTask.id : null,
+      taskTitle: activeTask ? activeTask.title : (timerState.taskTitle || 'Deep Focus'),
+      projectId: activeTask ? (activeTask.projectId || null) : null,
       durationMinutes: plannedMinutes,
       startedAt: timerState.startedAt || new Date(Date.now() - timerState.totalSeconds * 1000).toISOString(),
       completedAt: now.toISOString(),
@@ -202,6 +235,19 @@ async function completeCurrentTimer() {
       isCompleted: true,
       coinsEarned,
     };
+
+    let updatedTask = null;
+    const updatedTasks = (timerState.tasks || []).map((t) => {
+      if (activeTask && t.id === activeTask.id) {
+        updatedTask = {
+          ...t,
+          completedPomodoros: (t.completedPomodoros || 0) + 1,
+          timeSpentSeconds: (t.timeSpentSeconds || 0) + plannedMinutes * 60,
+        };
+        return updatedTask;
+      }
+      return t;
+    });
 
     const completedInCycle = (timerState.completedInCycle || 0) + 1;
     const isLongBreak = completedInCycle % (timerState.sessionsBeforeLongBreak || 4) === 0;
@@ -216,10 +262,11 @@ async function completeCurrentTimer() {
       completedInCycle,
       focusCoins: (timerState.focusCoins || 0) + coinsEarned,
       sessions: [...(timerState.sessions || []), sessionRecord],
+      tasks: updatedTasks,
     };
 
     await chrome.storage.local.set({ timerState: nextState });
-    await pushSessionToSupabase(sessionRecord);
+    await pushSessionToSupabase(sessionRecord, updatedTask);
 
     chrome.notifications.create({
       type: 'basic',
@@ -315,12 +362,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         secondsLeft: timerState.totalSeconds,
       };
       let withered = null;
+      let updatedTask = null;
       if (msg.wither && elapsed >= 10 && timerState.mode === 'focus') {
+        const activeTask = timerState.activeTaskId
+          ? (timerState.tasks || []).find((t) => t.id === timerState.activeTaskId)
+          : null;
         withered = {
           id: `sess_${Date.now()}_ext`,
-          taskId: null,
-          taskTitle: timerState.taskTitle || 'Deep Focus',
-          projectId: null,
+          taskId: activeTask ? activeTask.id : null,
+          taskTitle: activeTask ? activeTask.title : (timerState.taskTitle || 'Deep Focus'),
+          projectId: activeTask ? (activeTask.projectId || null) : null,
           durationMinutes: Math.max(1, Math.round(elapsed / 60)),
           startedAt: timerState.startedAt || new Date(Date.now() - elapsed * 1000).toISOString(),
           completedAt: new Date().toISOString(),
@@ -328,13 +379,26 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           isCompleted: false,
           coinsEarned: 0,
         };
+        if (activeTask) {
+          updated.tasks = (timerState.tasks || []).map((t) => {
+            if (t.id === activeTask.id) {
+              updatedTask = {
+                ...t,
+                interruptedPomodoros: (t.interruptedPomodoros || 0) + 1,
+                timeSpentSeconds: (t.timeSpentSeconds || 0) + elapsed,
+              };
+              return updatedTask;
+            }
+            return t;
+          });
+        }
         updated.sessions = [...(timerState.sessions || []), withered];
       }
       await chrome.storage.local.set({ timerState: updated });
       await chrome.alarms.clear(ALARM_NAME);
       await chrome.alarms.clear(BADGE_ALARM);
       await updateBadge(updated);
-      if (withered) await pushSessionToSupabase(withered);
+      if (withered) await pushSessionToSupabase(withered, updatedTask);
       sendResponse({ ok: true, timerState: updated });
     } else if (msg.type === 'CHECK_COMPLETE') {
       const { timerState } = await getStored();

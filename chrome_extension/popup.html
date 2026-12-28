@@ -19,6 +19,7 @@
           <span>🪙</span>
           <span id="coinsCount">0</span>
         </div>
+        <button class="icon-btn" id="toggleTasksBtn" title="Tasks">📋</button>
         <button class="icon-btn" id="toggleSyncBtn" title="Account & Sync">⚙️</button>
       </div>
     </header>
@@ -30,6 +31,12 @@
         <button class="mode-btn" data-mode="shortBreak">Short Break</button>
         <button class="mode-btn" data-mode="longBreak">Long Break</button>
       </div>
+
+      <button id="activeTaskBar" class="active-task-bar" title="Click to choose or add a task">
+        <span class="active-task-dot" id="activeTaskDot"></span>
+        <span class="active-task-text" id="activeTaskText">No task selected • Add task</span>
+        <span class="active-task-chevron">▾</span>
+      </button>
 
       <div class="ring-container">
         <svg class="progress-ring" width="214" height="214" viewBox="0 0 214 214">
@@ -72,6 +79,36 @@
         </div>
       </div>
     </main>
+
+    <!-- TASKS VIEW -->
+    <section id="tasksView" class="panel hidden">
+      <div class="panel-header">
+        <h3>Tasks</h3>
+        <button class="icon-btn" id="closeTasksBtn">✕</button>
+      </div>
+
+      <form id="addTaskForm" class="card task-form">
+        <input id="taskTitleInput" type="text" placeholder="Add a focus task..." maxlength="120" autocomplete="off" />
+        <div class="task-form-row">
+          <select id="taskDurationSelect" class="task-select" title="Session duration">
+            <option value="15">15m</option>
+            <option value="25" selected>25m</option>
+            <option value="45">45m</option>
+            <option value="60">60m</option>
+          </select>
+          <select id="taskPrioritySelect" class="task-select" title="Priority">
+            <option value="High">High</option>
+            <option value="Medium" selected>Medium</option>
+            <option value="Low">Low</option>
+          </select>
+          <input id="taskEstPomosInput" class="task-pomo-input" type="number" min="1" max="20" value="1" title="Estimated Pomodoros" />
+          <button id="addTaskBtn" type="submit" class="btn-primary task-add-btn">Add</button>
+        </div>
+      </form>
+
+      <div id="tasksList" class="tasks-list"></div>
+      <p id="taskStatus" class="status-msg"></p>
+    </section>
 
     <!-- SPECIES PICKER MODAL -->
     <section id="speciesView" class="panel hidden">
