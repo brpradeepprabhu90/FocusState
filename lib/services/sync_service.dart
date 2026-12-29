@@ -374,7 +374,7 @@ class SyncService extends ChangeNotifier {
         'short_break_minutes': mergedSettings.shortBreakMinutes,
         'long_break_minutes': mergedSettings.longBreakMinutes,
         'sessions_before_long_break': mergedSettings.sessionsBeforeLongBreak,
-        'auto_start_breaks': mergedSettings.autoStartBreaks,
+        'auto_start_breaks': false,
         'auto_start_focus': mergedSettings.autoStartFocus,
         'daily_goal_pomodoros': mergedSettings.dailyGoalPomodoros,
         'selected_tree_species_id': mergedSettings.selectedTreeSpeciesId,

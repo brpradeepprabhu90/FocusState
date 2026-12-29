@@ -3,8 +3,7 @@ class AppSettings {
   int shortBreakMinutes;
   int longBreakMinutes;
   int sessionsBeforeLongBreak;
-  bool autoStartBreaks;
-  bool autoStartFocus;
+  bool autoStartFocus; // Continuous Focus: automatically plant tree & start next session
   bool defaultAppBlockerEnabled;
   bool hapticFeedbackEnabled;
   bool notificationsEnabled;
@@ -18,8 +17,7 @@ class AppSettings {
     this.shortBreakMinutes = 5,
     this.longBreakMinutes = 15,
     this.sessionsBeforeLongBreak = 4,
-    this.autoStartBreaks = false,
-    this.autoStartFocus = false,
+    this.autoStartFocus = true,
     this.defaultAppBlockerEnabled = true,
     this.hapticFeedbackEnabled = true,
     this.notificationsEnabled = true,
@@ -34,7 +32,6 @@ class AppSettings {
     int? shortBreakMinutes,
     int? longBreakMinutes,
     int? sessionsBeforeLongBreak,
-    bool? autoStartBreaks,
     bool? autoStartFocus,
     bool? defaultAppBlockerEnabled,
     bool? hapticFeedbackEnabled,
@@ -49,7 +46,6 @@ class AppSettings {
       shortBreakMinutes: shortBreakMinutes ?? this.shortBreakMinutes,
       longBreakMinutes: longBreakMinutes ?? this.longBreakMinutes,
       sessionsBeforeLongBreak: sessionsBeforeLongBreak ?? this.sessionsBeforeLongBreak,
-      autoStartBreaks: autoStartBreaks ?? this.autoStartBreaks,
       autoStartFocus: autoStartFocus ?? this.autoStartFocus,
       defaultAppBlockerEnabled: defaultAppBlockerEnabled ?? this.defaultAppBlockerEnabled,
       hapticFeedbackEnabled: hapticFeedbackEnabled ?? this.hapticFeedbackEnabled,
@@ -73,8 +69,7 @@ class AppSettings {
       shortBreakMinutes: (json['shortBreakMinutes'] as num?)?.toInt() ?? 5,
       longBreakMinutes: (json['longBreakMinutes'] as num?)?.toInt() ?? 15,
       sessionsBeforeLongBreak: (json['sessionsBeforeLongBreak'] as num?)?.toInt() ?? 4,
-      autoStartBreaks: (json['autoStartBreaks'] as bool?) ?? false,
-      autoStartFocus: (json['autoStartFocus'] as bool?) ?? false,
+      autoStartFocus: (json['autoStartFocus'] as bool?) ?? true,
       defaultAppBlockerEnabled: (json['defaultAppBlockerEnabled'] as bool?) ?? true,
       hapticFeedbackEnabled: (json['hapticFeedbackEnabled'] as bool?) ?? true,
       notificationsEnabled: (json['notificationsEnabled'] as bool?) ?? true,
@@ -91,7 +86,6 @@ class AppSettings {
       'shortBreakMinutes': shortBreakMinutes,
       'longBreakMinutes': longBreakMinutes,
       'sessionsBeforeLongBreak': sessionsBeforeLongBreak,
-      'autoStartBreaks': autoStartBreaks,
       'autoStartFocus': autoStartFocus,
       'defaultAppBlockerEnabled': defaultAppBlockerEnabled,
       'hapticFeedbackEnabled': hapticFeedbackEnabled,

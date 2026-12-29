@@ -131,13 +131,19 @@ void main() {
     expect(NotificationService.parseReminderTime('invalid'), isNull);
   });
 
-  test('TreeSpecies catalog has 100 unique species and picker shows only next 10 locked', () {
+  test('TreeSpecies catalog has 100 unique species and endless generator continues beyond 100', () {
     expect(TreeSpecies.all.length, 100);
     expect(TreeSpecies.all.map((s) => s.id).toSet().length, 100);
     expect(TreeSpecies.all.map((s) => s.name).toSet().length, 100);
 
-    final result = TreeSpecies.visibleForPicker(['pine', 'oak']);
-    expect(result.visible.length, 12); // 2 owned + 10 next locked
-    expect(result.hiddenLockedCount, 88);
+    final initial = TreeSpecies.visibleForPicker(['pine', 'oak']);
+    expect(initial.visible.length, 12); // 2 owned + 10 next locked
+    expect(initial.hasMoreEndless, isTrue);
+
+    final allBaseOwned = TreeSpecies.all.map((s) => s.id).toList();
+    final endless = TreeSpecies.visibleForPicker(allBaseOwned);
+    expect(endless.visible.length, 110); // 100 owned + 10 procedural locked
+    expect(endless.visible.last.id, 'gen_109');
+    expect(TreeSpecies.byId('gen_109').name, endless.visible.last.name);
   });
 }

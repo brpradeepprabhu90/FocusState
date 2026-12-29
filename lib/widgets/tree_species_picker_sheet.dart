@@ -25,10 +25,7 @@ class TreeSpeciesPickerSheet extends StatelessWidget {
     final screenHeight = MediaQuery.sizeOf(context).height;
     final pickerData = TreeSpecies.visibleForPicker(unlockedSpeciesIds);
     final visibleSpecies = pickerData.visible;
-    final hiddenLockedCount = pickerData.hiddenLockedCount;
-    final ownedCount = TreeSpecies.all
-        .where((s) => unlockedSpeciesIds.contains(s.id))
-        .length;
+    final ownedCount = unlockedSpeciesIds.toSet().length;
 
     return SafeArea(
       top: false,
@@ -78,7 +75,7 @@ class TreeSpeciesPickerSheet extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                'Collected $ownedCount / ${TreeSpecies.all.length} trees · Showing your trees & the next ${TreeSpecies.maxNextLockedShown} to unlock.',
+                'Collected $ownedCount trees · Showing your trees & the next ${TreeSpecies.maxNextLockedShown} to unlock.',
                 style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
               const SizedBox(height: 14),
@@ -209,28 +206,26 @@ class TreeSpeciesPickerSheet extends StatelessWidget {
                   },
                 ),
               ),
-              if (hiddenLockedCount > 0) ...[
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: isDark ? AppConstants.darkSurfaceAlt : AppConstants.lightSurfaceAlt,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.lock_outline, size: 15, color: Colors.grey),
-                      const SizedBox(width: 6),
-                      Text(
-                        '+$hiddenLockedCount more trees reveal as you unlock these',
-                        style: const TextStyle(fontSize: 11.5, color: Colors.grey),
-                      ),
-                    ],
-                  ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: isDark ? AppConstants.darkSurfaceAlt : AppConstants.lightSurfaceAlt,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-              ],
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.all_inclusive, size: 15, color: AppConstants.primaryForest),
+                    SizedBox(width: 6),
+                    Text(
+                      'Endless forest · New rare trees reveal as you unlock',
+                      style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

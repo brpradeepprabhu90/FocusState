@@ -12,6 +12,7 @@ const DEFAULT_STATE = {
   startedAt: null,
   completedInCycle: 0,
   sessionsBeforeLongBreak: 4,
+  autoStartFocus: true,
   focusMinutes: 25,
   shortBreakMinutes: 5,
   longBreakMinutes: 15,
@@ -191,6 +192,8 @@ async function pushSessionToSupabase(sessionRecord, updatedTask = null) {
         short_break_minutes: timerState.shortBreakMinutes,
         long_break_minutes: timerState.longBreakMinutes,
         sessions_before_long_break: timerState.sessionsBeforeLongBreak,
+        auto_start_breaks: false,
+        auto_start_focus: timerState.autoStartFocus !== false,
         updated_at: nowIso,
       }),
     });
@@ -250,15 +253,19 @@ async function completeCurrentTimer() {
     });
 
     const completedInCycle = (timerState.completedInCycle || 0) + 1;
-    const isLongBreak = completedInCycle % (timerState.sessionsBeforeLongBreak || 4) === 0;
-    const nextMode = isLongBreak ? 'longBreak' : 'shortBreak';
-    const nextSeconds = (isLongBreak ? timerState.longBreakMinutes : timerState.shortBreakMinutes) * 60;
+    const focusSeconds = (timerState.focusMinutes || 25) * 60;
+    const shouldContinue = timerState.autoStartFocus !== false;
+    const nextTargetEnd = shouldContinue ? Date.now() + focusSeconds * 1000 : null;
 
+    // Continuous Focus: plant a tree and keep going (no forced break)
     nextState = {
       ...nextState,
-      mode: nextMode,
-      totalSeconds: nextSeconds,
-      secondsLeft: nextSeconds,
+      mode: 'focus',
+      isRunning: shouldContinue,
+      totalSeconds: focusSeconds,
+      secondsLeft: focusSeconds,
+      targetEndTime: nextTargetEnd,
+      startedAt: shouldContinue ? new Date().toISOString() : null,
       completedInCycle,
       focusCoins: (timerState.focusCoins || 0) + coinsEarned,
       sessions: [...(timerState.sessions || []), sessionRecord],
@@ -268,30 +275,62 @@ async function completeCurrentTimer() {
     await chrome.storage.local.set({ timerState: nextState });
     await pushSessionToSupabase(sessionRecord, updatedTask);
 
+    if (shouldContinue) {
+      await chrome.alarms.create(ALARM_NAME, { when: nextTargetEnd });
+      await chrome.alarms.create(BADGE_ALARM, { periodInMinutes: 0.5 });
+      await updateBadge(nextState);
+    } else {
+      await chrome.alarms.clear(ALARM_NAME);
+      await chrome.alarms.clear(BADGE_ALARM);
+      await updateBadge(nextState);
+    }
+
     chrome.notifications.create({
       type: 'basic',
       iconUrl: 'icons/icon128.png',
-      title: 'Focus Tree Grown!',
-      message: `You focused for ${plannedMinutes}m and earned +${coinsEarned} coins. Time for a break!`,
+      title: `Tree #${completedInCycle} Grown! (+${coinsEarned} coins)`,
+      message: shouldContinue
+        ? `Session ${completedInCycle} complete! Next ${timerState.focusMinutes || 25}m session started.`
+        : `Session ${completedInCycle} complete! Ready for the next session.`,
       priority: 2,
     });
+    return;
   } else {
-    const nextSeconds = (timerState.focusMinutes || 25) * 60;
+    const focusSeconds = (timerState.focusMinutes || 25) * 60;
+    const shouldContinue = timerState.autoStartFocus !== false;
+    const nextTargetEnd = shouldContinue ? Date.now() + focusSeconds * 1000 : null;
+
     nextState = {
       ...nextState,
       mode: 'focus',
-      totalSeconds: nextSeconds,
-      secondsLeft: nextSeconds,
+      isRunning: shouldContinue,
+      totalSeconds: focusSeconds,
+      secondsLeft: focusSeconds,
+      targetEndTime: nextTargetEnd,
+      startedAt: shouldContinue ? new Date().toISOString() : null,
     };
     await chrome.storage.local.set({ timerState: nextState });
+
+    if (shouldContinue) {
+      await chrome.alarms.create(ALARM_NAME, { when: nextTargetEnd });
+      await chrome.alarms.create(BADGE_ALARM, { periodInMinutes: 0.5 });
+      await updateBadge(nextState);
+    } else {
+      await chrome.alarms.clear(ALARM_NAME);
+      await chrome.alarms.clear(BADGE_ALARM);
+      await updateBadge(nextState);
+    }
 
     chrome.notifications.create({
       type: 'basic',
       iconUrl: 'icons/icon128.png',
       title: 'Break Complete!',
-      message: 'Ready to plant your next focus tree?',
+      message: shouldContinue
+        ? 'Next focus session started automatically!'
+        : 'Ready to plant your next focus tree?',
       priority: 2,
     });
+    return;
   }
 
   await chrome.alarms.clear(ALARM_NAME);

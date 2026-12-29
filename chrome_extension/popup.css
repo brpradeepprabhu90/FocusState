@@ -698,6 +698,15 @@ input {
   margin-bottom: 14px;
 }
 
+.toggle-check {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--forest);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 .hidden {
   display: none !important;
 }

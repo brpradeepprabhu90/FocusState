@@ -315,10 +315,8 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
     }
 
     if (_isMobilePlatform &&
-        (widget.settings.autoStartBreaks != oldWidget.settings.autoStartBreaks ||
-            widget.settings.autoStartFocus != oldWidget.settings.autoStartFocus)) {
+        widget.settings.autoStartFocus != oldWidget.settings.autoStartFocus) {
       FlutterBackgroundService().invoke('updateAutoStart', {
-        'autoStartBreaks': widget.settings.autoStartBreaks,
         'autoStartFocus': widget.settings.autoStartFocus,
       });
     }
@@ -451,7 +449,6 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
         'focusMinutes': focusMins,
         'shortBreakMinutes': widget.settings.shortBreakMinutes,
         'longBreakMinutes': widget.settings.longBreakMinutes,
-        'autoStartBreaks': widget.settings.autoStartBreaks,
         'autoStartFocus': widget.settings.autoStartFocus,
       });
     } else {
@@ -560,8 +557,9 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
     final nextTotal = (event?['nextTotalSeconds'] as num?)?.toInt();
 
     setState(() {
-      _applyModeDuration(nextMode, resetLeft: true);
-      if (nextTotal != null && nextTotal > 0) {
+      // Continuous Focus: always queue Focus after completing a session or break
+      _applyModeDuration(TimerMode.focus, resetLeft: true);
+      if (nextTotal != null && nextTotal > 0 && nextMode == TimerMode.focus) {
         _totalSessionSeconds = nextTotal;
         _secondsLeft = nextTotal;
       }
@@ -571,20 +569,15 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
     });
 
     if (autoStartedNext) {
-      // Service already transitioned & kept running; keep UI state running without racing pauseTimer.
       _saveTimerState();
       if (!widget.isTimerRunning) {
         widget.onResumeTimer();
       }
-      if (nextMode == TimerMode.focus) {
-        _audioService.playAmbientSound(_selectedSound, _soundVolume);
-        if (_isAndroid && _isAppBlockerEnabled) {
-          _appBlockerService.checkPermissions().then((ok) {
-            if (ok) _updateNativeAppBlocker(true);
-          });
-        }
-      } else {
-        _audioService.stopAmbientSound();
+      _audioService.playAmbientSound(_selectedSound, _soundVolume);
+      if (_isAndroid && _isAppBlockerEnabled) {
+        _appBlockerService.checkPermissions().then((ok) {
+          if (ok) _updateNativeAppBlocker(true);
+        });
       }
     } else {
       _audioService.stopAmbientSound();
@@ -600,8 +593,6 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
       HapticFeedback.heavyImpact();
     }
     _tickTimer?.cancel();
-    _audioService.stopAmbientSound();
-    _updateNativeAppBlocker(false);
 
     final completedMode = _mode;
     final plannedMinutes = _totalSessionSeconds ~/ 60;
@@ -611,32 +602,20 @@ class _TimerTabState extends State<TimerTab> with WidgetsBindingObserver {
     if (completedMode == TimerMode.focus) {
       _completedInCycle++;
       widget.onSessionCompleted(plannedMinutes, startedAt);
+    }
 
-      final isLongBreakNext =
-          _completedInCycle % widget.settings.sessionsBeforeLongBreak == 0;
-      setState(() {
-        _applyModeDuration(
-          isLongBreakNext ? TimerMode.longBreak : TimerMode.shortBreak,
-          resetLeft: true,
-        );
-      });
+    // Always stay in Focus mode and auto-add a new session when Continuous Focus is ON
+    setState(() {
+      _applyModeDuration(TimerMode.focus, resetLeft: true);
+    });
 
-      if (widget.settings.autoStartBreaks) {
-        _startTimer();
-      } else {
-        _clearTimerState();
-        if (widget.isTimerRunning) widget.onPauseTimer();
-      }
+    if (widget.settings.autoStartFocus) {
+      _startTimer();
     } else {
-      setState(() {
-        _applyModeDuration(TimerMode.focus, resetLeft: true);
-      });
-      if (widget.settings.autoStartFocus) {
-        _startTimer();
-      } else {
-        _clearTimerState();
-        if (widget.isTimerRunning) widget.onPauseTimer();
-      }
+      _audioService.stopAmbientSound();
+      _updateNativeAppBlocker(false);
+      _clearTimerState();
+      if (widget.isTimerRunning) widget.onPauseTimer();
     }
   }
 

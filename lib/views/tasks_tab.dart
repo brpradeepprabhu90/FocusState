@@ -5,7 +5,6 @@ import '../models/project.dart';
 import '../models/task.dart';
 import '../widgets/add_project_dialog.dart';
 import '../widgets/add_task_modal.dart';
-import '../widgets/project_filter_dropdown.dart';
 import '../widgets/quick_focus_widget.dart';
 import '../widgets/task_list_item.dart';
 
@@ -284,45 +283,75 @@ class _TasksAndRemindersTabState extends State<TasksAndRemindersTab> {
                     onQuickStartFocus: widget.onQuickStartFocus!,
                   ),
 
-                // Smart filter chips + Project dropdown
-                Row(
-                  children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            ChoiceChip(
-                              label: const Text('All'),
-                              selected: _scope == _TaskScope.all,
-                              onSelected: (_) => setState(() => _scope = _TaskScope.all),
-                            ),
-                            const SizedBox(width: 6),
-                            ChoiceChip(
-                              label: const Text('Today'),
-                              selected: _scope == _TaskScope.today,
-                              onSelected: (_) => setState(() => _scope = _TaskScope.today),
-                            ),
-                            const SizedBox(width: 6),
-                            ChoiceChip(
-                              label: const Text('Upcoming'),
-                              selected: _scope == _TaskScope.upcoming,
-                              onSelected: (_) => setState(() => _scope = _TaskScope.upcoming),
-                            ),
-                          ],
-                        ),
-                      ),
+                // Full-width scope switcher (All / Today / Upcoming — always visible)
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<_TaskScope>(
+                    showSelectedIcon: false,
+                    style: ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      backgroundColor: WidgetStateProperty.resolveWith((states) {
+                        if (states.contains(WidgetState.selected)) {
+                          return AppConstants.primaryForest.withValues(alpha: 0.2);
+                        }
+                        return null;
+                      }),
+                      foregroundColor: WidgetStateProperty.resolveWith((states) {
+                        if (states.contains(WidgetState.selected)) {
+                          return AppConstants.primaryForest;
+                        }
+                        return null;
+                      }),
                     ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: 145,
-                      child: ProjectFilterDropdown(
-                        projects: widget.projects,
-                        selectedProjectId: _selectedProjectId,
-                        onChanged: (val) => setState(() => _selectedProjectId = val),
+                    segments: const [
+                      ButtonSegment(value: _TaskScope.all, label: Text('All')),
+                      ButtonSegment(value: _TaskScope.today, label: Text('Today')),
+                      ButtonSegment(value: _TaskScope.upcoming, label: Text('Upcoming')),
+                    ],
+                    selected: {_scope},
+                    onSelectionChanged: (sel) => setState(() => _scope = sel.first),
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // Scrollable horizontal project filter pills
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        label: const Text('All Projects'),
+                        selected: _selectedProjectId == null,
+                        visualDensity: VisualDensity.compact,
+                        selectedColor: AppConstants.primaryForest.withValues(alpha: 0.22),
+                        onSelected: (_) => setState(() => _selectedProjectId = null),
                       ),
-                    ),
-                  ],
+                      ...widget.projects.map((proj) {
+                        final isSelected = _selectedProjectId == proj.id;
+                        return Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: ChoiceChip(
+                            avatar: Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: proj.color,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            label: Text(proj.name),
+                            selected: isSelected,
+                            visualDensity: VisualDensity.compact,
+                            selectedColor: proj.color.withValues(alpha: 0.22),
+                            onSelected: (_) => setState(
+                              () => _selectedProjectId = isSelected ? null : proj.id,
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
                 ),
 
                 if (selectedProject != null) ...[

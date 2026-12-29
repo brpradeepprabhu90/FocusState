@@ -8,7 +8,76 @@ let tickInterval = null;
 
 const el = (id) => document.getElementById(id);
 
+const GEN_PREFIXES = [
+  'Verdant', 'Luminous', 'Sylvan', 'Gilded',
+  'Twilight', 'Ethereal', 'Sovereign', 'Solstice',
+  'Radiant', 'Whispering', 'Arcane', 'Boreal',
+  'Opal', 'Velvet', 'Astral', 'Primordial',
+];
+const GEN_BASES = [
+  { name: 'Cedar', style: 'pine' }, { name: 'Oak', style: 'canopy' },
+  { name: 'Sakura', style: 'blossom' }, { name: 'Maple', style: 'canopy' },
+  { name: 'Bamboo', style: 'bamboo' }, { name: 'Wisteria', style: 'wisteria' },
+  { name: 'Cypress', style: 'cypress' }, { name: 'Palm', style: 'palm' },
+  { name: 'Saguaro', style: 'cactus' }, { name: 'Willow', style: 'wisteria' },
+  { name: 'Birch', style: 'canopy' }, { name: 'Redwood', style: 'pine' },
+  { name: 'Ginkgo', style: 'canopy' }, { name: 'Spruce', style: 'pine' },
+  { name: 'Magnolia', style: 'blossom' }, { name: 'Juniper', style: 'cypress' },
+];
+const GEN_PALETTES = [
+  { primary: '#059669', secondary: '#34D399', accent: '#FDE047', trunk: '#5C3A21' },
+  { primary: '#0D9488', secondary: '#5EEAD4', accent: '#F0FDFA', trunk: '#1F2937' },
+  { primary: '#7C3AED', secondary: '#C084FC', accent: '#FAE8FF', trunk: '#2E1065' },
+  { primary: '#DB2777', secondary: '#F472B6', accent: '#FCE7F3', trunk: '#4C1D95' },
+  { primary: '#EA580C', secondary: '#FBBF24', accent: '#FEF3C7', trunk: '#451A03' },
+  { primary: '#0284C7', secondary: '#38BDF8', accent: '#E0F2FE', trunk: '#1E293B' },
+  { primary: '#4F46E5', secondary: '#818CF8', accent: '#FDE047', trunk: '#1E1B4B' },
+  { primary: '#16A34A', secondary: '#86EFAC', accent: '#FEF9C3', trunk: '#6B4423' },
+  { primary: '#CA8A04', secondary: '#FACC15', accent: '#FFFFFF', trunk: '#422006' },
+  { primary: '#E11D48', secondary: '#FB7185', accent: '#FFE4E6', trunk: '#4C0519' },
+  { primary: '#0E7490', secondary: '#22D3EE', accent: '#E879F9', trunk: '#155E75' },
+  { primary: '#65A30D', secondary: '#A3E635', accent: '#ECFCCB', trunk: '#365314' },
+  { primary: '#9333EA', secondary: '#F472B6', accent: '#FFFFFF', trunk: '#312E81' },
+  { primary: '#B45309', secondary: '#F59E0B', accent: '#FDE68A', trunk: '#431407' },
+  { primary: '#334155', secondary: '#94A3B8', accent: '#38BDF8', trunk: '#0F172A' },
+  { primary: '#065F46', secondary: '#10B981', accent: '#6EE7B7', trunk: '#3B2F2F' },
+];
+
+function romanNumeral(n) {
+  if (n <= 1) return '';
+  const map = [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+  let rem = n;
+  let out = '';
+  for (const [v, sym] of map) {
+    while (rem >= v) { out += sym; rem -= v; }
+  }
+  return out;
+}
+
+function generateSpeciesAt(index) {
+  const offset = Math.max(0, index - SPECIES.length);
+  const cycleLen = GEN_PREFIXES.length * GEN_BASES.length;
+  const tier = Math.floor(offset / cycleLen) + 2;
+  const inCycle = offset % cycleLen;
+  const prefix = GEN_PREFIXES[(inCycle * 7 + tier) % GEN_PREFIXES.length];
+  const base = GEN_BASES[inCycle % GEN_BASES.length];
+  const pal = GEN_PALETTES[(inCycle * 5 + tier * 3) % GEN_PALETTES.length];
+  const suffix = tier > 2 ? ` ${romanNumeral(tier)}` : '';
+  const cost = 5600 + offset * 120 + Math.floor(offset / 10) * 200;
+  return {
+    id: `gen_${index}`,
+    name: `${prefix} ${base.name}${suffix}`,
+    cost,
+    style: base.style,
+    ...pal,
+  };
+}
+
 function speciesById(id) {
+  if (typeof id === 'string' && id.startsWith('gen_')) {
+    const idx = parseInt(id.slice(4), 10);
+    if (!Number.isNaN(idx) && idx >= SPECIES.length) return generateSpeciesAt(idx);
+  }
   return SPECIES.find((s) => s.id === id) || SPECIES[0];
 }
 
@@ -266,21 +335,34 @@ function render() {
 
 function renderSpeciesGrid() {
   const unlocked = state.unlockedSpeciesIds || ['pine', 'oak'];
-  const owned = SPECIES.filter((s) => unlocked.includes(s.id));
-  const locked = SPECIES.filter((s) => !unlocked.includes(s.id));
-  const nextLocked = locked.slice(0, MAX_NEXT_LOCKED_SHOWN);
-  const hiddenCount = Math.max(0, locked.length - nextLocked.length);
+  const unlockedSet = new Set(unlocked);
+  const owned = SPECIES.filter((s) => unlockedSet.has(s.id));
+  const ownedGenIndices = unlocked
+    .filter((id) => id.startsWith('gen_'))
+    .map((id) => parseInt(id.slice(4), 10))
+    .filter((idx) => !Number.isNaN(idx) && idx >= SPECIES.length)
+    .sort((a, b) => a - b);
+  for (const idx of ownedGenIndices) owned.push(generateSpeciesAt(idx));
+
+  const nextLocked = [];
+  for (const s of SPECIES) {
+    if (!unlockedSet.has(s.id)) {
+      nextLocked.push(s);
+      if (nextLocked.length >= MAX_NEXT_LOCKED_SHOWN) break;
+    }
+  }
+  let genCursor = SPECIES.length;
+  while (nextLocked.length < MAX_NEXT_LOCKED_SHOWN) {
+    const candidate = generateSpeciesAt(genCursor++);
+    if (!unlockedSet.has(candidate.id)) nextLocked.push(candidate);
+  }
   const visible = [...owned, ...nextLocked];
 
-  el('speciesSummary').textContent = `Collected ${owned.length} / ${SPECIES.length} · Next ${MAX_NEXT_LOCKED_SHOWN} shown`;
+  el('speciesSummary').textContent = `Collected ${unlockedSet.size} trees · Next ${MAX_NEXT_LOCKED_SHOWN} shown`;
 
   const footer = el('speciesFooter');
-  if (hiddenCount > 0) {
-    footer.textContent = `🔒 +${hiddenCount} more trees reveal as you unlock these`;
-    footer.classList.remove('hidden');
-  } else {
-    footer.classList.add('hidden');
-  }
+  footer.textContent = '∞ Endless forest · New rare trees reveal as you unlock';
+  footer.classList.remove('hidden');
 
   el('speciesGrid').innerHTML = visible.map((s) => {
     const isOwned = unlocked.includes(s.id);
@@ -316,6 +398,7 @@ function renderSpeciesGrid() {
 }
 
 function renderSyncView() {
+  el('autoStartFocusToggle').checked = state.autoStartFocus !== false;
   el('supabaseUrlInput').value = supabaseConfig.url || '';
   el('supabaseKeyInput').value = supabaseConfig.anonKey || '';
   el('configFields').classList.toggle('hidden', Boolean(supabaseConfig.url && supabaseConfig.anonKey));
@@ -422,7 +505,7 @@ function buildTaskElement(task) {
   const durSpan = document.createElement('span');
   durSpan.textContent = `${task.durationMinutes || 25}m`;
   const pomoSpan = document.createElement('span');
-  pomoSpan.textContent = `${formatPomoCount(task.completedPomodoros)}/${task.estimatedPomodoros || 1} 🍅`;
+  pomoSpan.textContent = `${formatPomoCount(task.completedPomodoros)}/${task.estimatedPomodoros || 1} 🌲`;
   const prioSpan = document.createElement('span');
   const prio = (task.priority || 'Medium').toLowerCase();
   prioSpan.className = `priority-dot ${prio}`;
@@ -820,6 +903,9 @@ async function syncAllWithSupabase() {
       shortBreakMinutes: remoteProfile?.short_break_minutes || state.shortBreakMinutes,
       longBreakMinutes: remoteProfile?.long_break_minutes || state.longBreakMinutes,
       sessionsBeforeLongBreak: remoteProfile?.sessions_before_long_break || state.sessionsBeforeLongBreak,
+      autoStartFocus: typeof remoteProfile?.auto_start_focus === 'boolean'
+        ? remoteProfile.auto_start_focus
+        : (state.autoStartFocus !== false),
       dailyGoalPomodoros: remoteProfile?.daily_goal_pomodoros || state.dailyGoalPomodoros,
       selectedSpeciesId: remoteProfile?.selected_tree_species_id || state.selectedSpeciesId,
       lastSyncedAt: nowIso,
@@ -841,6 +927,8 @@ async function syncAllWithSupabase() {
         short_break_minutes: state.shortBreakMinutes,
         long_break_minutes: state.longBreakMinutes,
         sessions_before_long_break: state.sessionsBeforeLongBreak,
+        auto_start_breaks: false,
+        auto_start_focus: state.autoStartFocus !== false,
         daily_goal_pomodoros: state.dailyGoalPomodoros,
         selected_tree_species_id: state.selectedSpeciesId,
         unlocked_species_ids: state.unlockedSpeciesIds,
@@ -1115,6 +1203,17 @@ function wireEvents() {
     isSignUpMode = !isSignUpMode;
     el('emailSubmitBtn').textContent = isSignUpMode ? 'Sign Up' : 'Sign In';
     el('toggleAuthModeBtn').textContent = isSignUpMode ? 'Sign In' : 'Sign Up';
+  });
+
+  el('autoStartFocusToggle').addEventListener('change', async (e) => {
+    state.autoStartFocus = e.target.checked;
+    await saveTimerState();
+    setStatus(state.autoStartFocus
+      ? 'Continuous Focus enabled.'
+      : 'Continuous Focus paused after session end.');
+    if (authSession?.user?.id) {
+      await syncAllWithSupabase();
+    }
   });
 
   el('googleSignInBtn').addEventListener('click', handleGoogleSignIn);

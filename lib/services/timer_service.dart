@@ -76,8 +76,7 @@ void onStart(ServiceInstance service) async {
   int focusMinutes = 25;
   int shortBreakMinutes = 5;
   int longBreakMinutes = 15;
-  bool autoStartBreaks = false;
-  bool autoStartFocus = false;
+  bool autoStartFocus = true;
 
   service.on('stopService').listen((event) {
     timer?.cancel();
@@ -86,9 +85,6 @@ void onStart(ServiceInstance service) async {
 
   service.on('updateAutoStart').listen((event) {
     if (event == null) return;
-    if (event.containsKey('autoStartBreaks')) {
-      autoStartBreaks = (event['autoStartBreaks'] as bool?) ?? autoStartBreaks;
-    }
     if (event.containsKey('autoStartFocus')) {
       autoStartFocus = (event['autoStartFocus'] as bool?) ?? autoStartFocus;
     }
@@ -113,7 +109,6 @@ void onStart(ServiceInstance service) async {
     focusMinutes = (payload['focusMinutes'] as num?)?.toInt() ?? focusMinutes;
     shortBreakMinutes = (payload['shortBreakMinutes'] as num?)?.toInt() ?? shortBreakMinutes;
     longBreakMinutes = (payload['longBreakMinutes'] as num?)?.toInt() ?? longBreakMinutes;
-    autoStartBreaks = (payload['autoStartBreaks'] as bool?) ?? autoStartBreaks;
     autoStartFocus = (payload['autoStartFocus'] as bool?) ?? autoStartFocus;
 
     if (payload.containsKey('targetEndTimeMs')) {
@@ -157,28 +152,24 @@ void onStart(ServiceInstance service) async {
                 AndroidFlutterLocalNotificationsPlugin>()
             ?.createNotificationChannel(completionChannel);
 
-        final willAutoStartNext = (!isBreak && autoStartBreaks) || (isBreak && autoStartFocus);
-        String nextMode = 'focus';
-        int nextSeconds = focusMinutes * 60;
-        String nextTitle = focusTaskTitle;
+        final willAutoStartNext = autoStartFocus;
+        final nextMode = 'focus';
+        final nextSeconds = focusMinutes * 60;
+        final nextTitle = focusTaskTitle;
 
-        if (!isBreak) {
-          final isLong = completedInCycle % sessionsBeforeLongBreak == 0;
-          nextMode = isLong ? 'longBreak' : 'shortBreak';
-          nextSeconds = (isLong ? longBreakMinutes : shortBreakMinutes) * 60;
-          nextTitle = isLong ? 'Long Break' : 'Short Break';
-        }
-
+        final sessionNumber = completedPomodoros.toInt();
         flutterLocalNotificationsPlugin.show(
           id: 889,
-          title: isBreak ? 'Break Complete!' : 'Focus Session Complete!',
+          title: isBreak
+              ? 'Break Complete!'
+              : 'Tree #$sessionNumber Grown! 🌲',
           body: isBreak
               ? (willAutoStartNext
                   ? 'Next focus session started automatically!'
                   : 'Ready to plant your next focus tree?')
               : (willAutoStartNext
-                  ? 'You grew a tree for "$taskTitle". $nextTitle started!'
-                  : 'You grew a tree for "$taskTitle". Time for a break!'),
+                  ? 'Earned another tree for "$taskTitle"! Session ${sessionNumber + 1} started.'
+                  : 'You grew a tree for "$taskTitle".'),
           notificationDetails: const NotificationDetails(
             android: AndroidNotificationDetails(
               'timer_completion',

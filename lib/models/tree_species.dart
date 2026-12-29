@@ -190,20 +190,144 @@ class TreeSpecies {
     }
   }
 
-  /// Returns all unlocked species plus ONLY the next [maxNextLocked] locked species.
-  static ({List<TreeSpecies> visible, int hiddenLockedCount}) visibleForPicker(
+  // --- Deterministic Procedural Endless Trees (indices >= 100: 'gen_100', 'gen_101', ...) ---
+  static const List<String> _genPrefixes = [
+    'Verdant', 'Luminous', 'Sylvan', 'Gilded',
+    'Twilight', 'Ethereal', 'Sovereign', 'Solstice',
+    'Radiant', 'Whispering', 'Arcane', 'Boreal',
+    'Opal', 'Velvet', 'Astral', 'Primordial',
+  ];
+
+  static const List<({String name, String style})> _genBases = [
+    (name: 'Cedar', style: 'pine'),
+    (name: 'Oak', style: 'canopy'),
+    (name: 'Sakura', style: 'blossom'),
+    (name: 'Maple', style: 'canopy'),
+    (name: 'Bamboo', style: 'bamboo'),
+    (name: 'Wisteria', style: 'wisteria'),
+    (name: 'Cypress', style: 'cypress'),
+    (name: 'Palm', style: 'palm'),
+    (name: 'Saguaro', style: 'cactus'),
+    (name: 'Willow', style: 'wisteria'),
+    (name: 'Birch', style: 'canopy'),
+    (name: 'Redwood', style: 'pine'),
+    (name: 'Ginkgo', style: 'canopy'),
+    (name: 'Spruce', style: 'pine'),
+    (name: 'Magnolia', style: 'blossom'),
+    (name: 'Juniper', style: 'cypress'),
+  ];
+
+  static const List<({int primary, int secondary, int accent, int trunk})> _genPalettes = [
+    (primary: 0xFF059669, secondary: 0xFF34D399, accent: 0xFFFDE047, trunk: 0xFF5C3A21),
+    (primary: 0xFF0D9488, secondary: 0xFF5EEAD4, accent: 0xFFF0FDFA, trunk: 0xFF1F2937),
+    (primary: 0xFF7C3AED, secondary: 0xFFC084FC, accent: 0xFFFAE8FF, trunk: 0xFF2E1065),
+    (primary: 0xFFDB2777, secondary: 0xFFF472B6, accent: 0xFFFCE7F3, trunk: 0xFF4C1D95),
+    (primary: 0xFFEA580C, secondary: 0xFFFBBF24, accent: 0xFFFEF3C7, trunk: 0xFF451A03),
+    (primary: 0xFF0284C7, secondary: 0xFF38BDF8, accent: 0xFFE0F2FE, trunk: 0xFF1E293B),
+    (primary: 0xFF4F46E5, secondary: 0xFF818CF8, accent: 0xFFFDE047, trunk: 0xFF1E1B4B),
+    (primary: 0xFF16A34A, secondary: 0xFF86EFAC, accent: 0xFFFEF9C3, trunk: 0xFF6B4423),
+    (primary: 0xFFCA8A04, secondary: 0xFFFACC15, accent: 0xFFFFFFFF, trunk: 0xFF422006),
+    (primary: 0xFFE11D48, secondary: 0xFFFB7185, accent: 0xFFFFE4E6, trunk: 0xFF4C0519),
+    (primary: 0xFF0E7490, secondary: 0xFF22D3EE, accent: 0xFFE879F9, trunk: 0xFF155E75),
+    (primary: 0xFF65A30D, secondary: 0xFFA3E635, accent: 0xFFECFCCB, trunk: 0xFF365314),
+    (primary: 0xFF9333EA, secondary: 0xFFF472B6, accent: 0xFFFFFFFF, trunk: 0xFF312E81),
+    (primary: 0xFFB45309, secondary: 0xFFF59E0B, accent: 0xFFFDE68A, trunk: 0xFF431407),
+    (primary: 0xFF334155, secondary: 0xFF94A3B8, accent: 0xFF38BDF8, trunk: 0xFF0F172A),
+    (primary: 0xFF065F46, secondary: 0xFF10B981, accent: 0xFF6EE7B7, trunk: 0xFF3B2F2F),
+  ];
+
+  static String _romanNumeral(int n) {
+    if (n <= 1) return '';
+    const map = [
+      (10, 'X'), (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I'),
+    ];
+    var rem = n;
+    final buf = StringBuffer();
+    for (final entry in map) {
+      while (rem >= entry.$1) {
+        buf.write(entry.$2);
+        rem -= entry.$1;
+      }
+    }
+    return buf.toString();
+  }
+
+  /// Deterministically generates an endless tree species for any global [index] >= `all.length`.
+  static TreeSpecies generateAt(int index) {
+    final offset = (index - all.length).clamp(0, 1 << 30);
+    final cycleLen = _genPrefixes.length * _genBases.length; // 256 unique names per tier
+    final tier = (offset ~/ cycleLen) + 2; // Tier II starts at #100
+    final inCycle = offset % cycleLen;
+
+    final prefix = _genPrefixes[(inCycle * 7 + tier) % _genPrefixes.length];
+    final base = _genBases[inCycle % _genBases.length];
+    final pal = _genPalettes[(inCycle * 5 + tier * 3) % _genPalettes.length];
+    final suffix = tier > 2 ? ' ${_romanNumeral(tier)}' : '';
+    final cost = 5600 + (offset * 120) + ((offset ~/ 10) * 200);
+
+    return TreeSpecies(
+      id: 'gen_$index',
+      name: '$prefix ${base.name}$suffix',
+      description: 'Rare Tier ${_romanNumeral(tier)} botanical specimen discovered in your endless forest.',
+      costCoins: cost,
+      style: base.style,
+      primaryColor: Color(pal.primary),
+      secondaryColor: Color(pal.secondary),
+      accentColor: Color(pal.accent),
+      trunkColor: Color(pal.trunk),
+      icon: _iconForStyle(base.style),
+    );
+  }
+
+  /// Returns all unlocked species (including procedural ones) plus ONLY the next [maxNextLocked] locked species.
+  static ({List<TreeSpecies> visible, bool hasMoreEndless}) visibleForPicker(
     List<String> unlockedIds, {
     int maxNextLocked = maxNextLockedShown,
   }) {
     final unlockedSet = unlockedIds.toSet();
-    final owned = all.where((s) => unlockedSet.contains(s.id)).toList();
-    final locked = all.where((s) => !unlockedSet.contains(s.id)).toList();
-    final nextLocked = locked.take(maxNextLocked).toList();
-    final hiddenCount = (locked.length - nextLocked.length).clamp(0, locked.length);
-    return (visible: [...owned, ...nextLocked], hiddenLockedCount: hiddenCount);
+    final owned = <TreeSpecies>[
+      for (final s in all)
+        if (unlockedSet.contains(s.id)) s,
+    ];
+    // Include any unlocked procedural species
+    final ownedGenIndices = unlockedIds
+        .where((id) => id.startsWith('gen_'))
+        .map((id) => int.tryParse(id.substring(4)))
+        .whereType<int>()
+        .where((idx) => idx >= all.length)
+        .toList()
+      ..sort();
+    for (final idx in ownedGenIndices) {
+      owned.add(generateAt(idx));
+    }
+
+    final nextLocked = <TreeSpecies>[];
+    for (final s in all) {
+      if (!unlockedSet.contains(s.id)) {
+        nextLocked.add(s);
+        if (nextLocked.length >= maxNextLocked) break;
+      }
+    }
+
+    var genCursor = all.length;
+    while (nextLocked.length < maxNextLocked) {
+      final candidate = generateAt(genCursor);
+      if (!unlockedSet.contains(candidate.id)) {
+        nextLocked.add(candidate);
+      }
+      genCursor++;
+    }
+
+    return (visible: [...owned, ...nextLocked], hasMoreEndless: true);
   }
 
   static TreeSpecies byId(String id) {
+    if (id.startsWith('gen_')) {
+      final idx = int.tryParse(id.substring(4));
+      if (idx != null && idx >= all.length) {
+        return generateAt(idx);
+      }
+    }
     return all.firstWhere(
       (s) => s.id == id,
       orElse: () => all.first,

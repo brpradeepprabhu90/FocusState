@@ -39,7 +39,6 @@ class _SettingsModalState extends State<SettingsModal> {
   late TextEditingController _shortBreakController;
   late TextEditingController _longBreakController;
   late int _sessionsBeforeLongBreak;
-  late bool _autoStartBreaks;
   late bool _autoStartFocus;
   late bool _blockerDefault;
   late bool _hapticEnabled;
@@ -65,7 +64,6 @@ class _SettingsModalState extends State<SettingsModal> {
       text: widget.settings.longBreakMinutes.toString(),
     );
     _sessionsBeforeLongBreak = widget.settings.sessionsBeforeLongBreak;
-    _autoStartBreaks = widget.settings.autoStartBreaks;
     _autoStartFocus = widget.settings.autoStartFocus;
     _blockerDefault = widget.settings.defaultAppBlockerEnabled;
     _hapticEnabled = widget.settings.hapticFeedbackEnabled;
@@ -97,7 +95,6 @@ class _SettingsModalState extends State<SettingsModal> {
           (int.tryParse(_longBreakController.text) ?? widget.settings.longBreakMinutes)
               .clamp(1, 90),
       sessionsBeforeLongBreak: _sessionsBeforeLongBreak,
-      autoStartBreaks: _autoStartBreaks,
       autoStartFocus: _autoStartFocus,
       defaultAppBlockerEnabled: _blockerDefault,
       hapticFeedbackEnabled: _hapticEnabled,
@@ -358,21 +355,11 @@ class _SettingsModalState extends State<SettingsModal> {
 
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              secondary: const Icon(Icons.coffee_outlined, color: AppConstants.accentTeal),
-              title: const Text('Auto-start Breaks'),
-              subtitle: const Text('Start Short/Long Break automatically after Focus'),
-              value: _autoStartBreaks,
-              activeThumbColor: AppConstants.primaryForest,
-              onChanged: (val) {
-                setState(() => _autoStartBreaks = val);
-                _persistQuickSettings();
-              },
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              secondary: const Icon(Icons.play_arrow_outlined, color: AppConstants.primaryForest),
-              title: const Text('Auto-start Next Focus'),
-              subtitle: const Text('Start next Pomodoro automatically after Break'),
+              secondary: const Icon(Icons.all_inclusive, color: AppConstants.primaryForest),
+              title: const Text('Continuous Focus (Auto-add Session)'),
+              subtitle: const Text(
+                'Keep going past your estimate: plant a tree and start the next session automatically',
+              ),
               value: _autoStartFocus,
               activeThumbColor: AppConstants.primaryForest,
               onChanged: (val) {
